@@ -1,5 +1,6 @@
 #include "text_editor.hpp"
 #include "assembly.hpp"
+#include "c_program.hpp"
 
 namespace {
 
@@ -33,7 +34,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example };
 
 struct Command {
   const char* name;
@@ -60,21 +61,21 @@ constexpr Command commands[] = {
   {"asm", Action::assembly, "asm <nome>", "Executa um fonte Assembly", 1},
   {"asmlib", Action::assembly_library, "asmlib", "Mostra instrucoes e rotinas Assembly", 0},
   {"asmexemplo", Action::assembly_example, "asmexemplo <contagem|letras> <nome>", "Salva um exemplo", 2},
+  {"c", Action::c, "c <nome>", "Executa um fonte C", 1},
+  {"clib", Action::c_library, "clib", "Mostra a sintaxe e as rotinas C", 0},
+  {"cexemplo", Action::c_example, "cexemplo <ola|contagem> <nome>", "Salva um exemplo C", 2},
 };
 
 void show_help(GJTecOS& terminal) {
   terminal.printf("GJ-TEC-OS | x86 (32 bits)\n");
-  terminal.printf("Sistema experimental com console, arquivos e Assembly.\n");
-  terminal.printf("COMANDOS\n");
+  terminal.printf("Sistema experimental com console, arquivos, Assembly e C.\n");
   for (const Command& command : commands) {
     terminal.printf(command.syntax);
     terminal.printf(" - ");
     terminal.printf(command.description);
     terminal.printf("\n");
   }
-  terminal.printf("Exemplos: editar notas.txt | asmexemplo contagem contagem.asm\n");
-  terminal.printf("Arquivos e programas Assembly exigem o disco conectado.\n");
-  terminal.printf("Digite 007 para exibir um numero.\n");
+  terminal.printf("Digite 007 para exibir um numero. Exemplos em asmlib e clib.\n");
   terminal.printf("Console: Enter envia | Backspace apaga | Esc reinicia\n");
   terminal.printf("Editor: Setas movem | Ctrl+S salva | Ctrl+Q ou Esc sai\n");
 }
@@ -107,20 +108,32 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
     case Action::read: fs.read(terminal, name); break;
     case Action::edit: TextEditor(terminal, fs).run(name); break;
     case Action::assembly_library: AssemblyProgram::show_library(terminal); break;
+    case Action::c_library: CProgram::show_library(terminal); break;
+    case Action::c:
     case Action::assembly: {
       char source[FileSystem::text_capacity];
       const char* error = fs.read_program(name, source);
       if (*error != '\0') {
         terminal.printf(error);
+      } else if (command.action == Action::c) {
+        CProgram(terminal).run(source);
       } else {
         AssemblyProgram(terminal).run(source);
       }
       break;
     }
-    case Action::assembly_example: {
-      const char* program = AssemblyProgram::example(name);
+    case Action::assembly_example:
+    case Action::c_example: {
+      const char* program = nullptr;
+      if (command.action == Action::assembly_example) {
+        program = AssemblyProgram::example(name);
+      } else if (equals(name, "ola") || equals(name, "contagem")) {
+        program = CProgram::example(equals(name, "contagem"));
+      }
       if (!program) {
-        terminal.printf("Exemplos disponiveis: contagem e letras.\n");
+        terminal.printf(command.action == Action::c_example
+                            ? "Exemplos C disponiveis: ola e contagem.\n"
+                            : "Exemplos Assembly disponiveis: contagem e letras.\n");
         break;
       }
       const char* error = fs.save_example(text, program);

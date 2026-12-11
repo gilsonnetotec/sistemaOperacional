@@ -1,0 +1,493 @@
+#pragma once
+
+#include "kernel.hpp"
+
+class CProgram {
+  struct Name {
+    const char* start;
+    unsigned int size;
+  };
+
+  struct Variable {
+    Name name;
+    int value;
+  };
+
+  static constexpr unsigned int variable_limit = 16;
+  static constexpr unsigned int step_limit = 4096;
+  GJTecOS& terminal;
+  const char* cursor = nullptr;
+  const char* error_at = nullptr;
+  const char* error = nullptr;
+  Variable variables[variable_limit];
+  unsigned int variable_count = 0;
+  unsigned int steps = 0;
+  bool returned = false;
+
+  static bool letter(char value) {
+    return (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') || value == '_';
+  }
+
+  static bool digit(char value) {
+    return value >= '0' && value <= '9';
+  }
+
+  static bool identifier_char(char value) {
+    return letter(value) || digit(value);
+  }
+
+  static bool equal(Name left, Name right) {
+    if (left.size != right.size) {
+      return false;
+    }
+    for (unsigned int i = 0; i < left.size; ++i) {
+      if (left.start[i] != right.start[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool prefix(const char* text, const char* pattern) {
+    while (*pattern != '\0' && *text == *pattern) {
+      ++text;
+      ++pattern;
+    }
+    return *pattern == '\0';
+  }
+
+  void fail(const char* message) {
+    if (!error) {
+      error_at = cursor;
+      error = message;
+    }
+  }
+
+  void skip() {
+    for (;;) {
+      while (*cursor == ' ' || *cursor == '\t' || *cursor == '\n' || *cursor == '\r') {
+        ++cursor;
+      }
+      if (prefix(cursor, "//")) {
+        while (*cursor != '\0' && *cursor != '\n') {
+          ++cursor;
+        }
+      } else if (prefix(cursor, "/*")) {
+        cursor += 2;
+        while (*cursor != '\0' && !prefix(cursor, "*/")) {
+          ++cursor;
+        }
+        if (*cursor == '\0') {
+          fail("Comentario sem fechamento.");
+          return;
+        }
+        cursor += 2;
+      } else {
+        return;
+      }
+    }
+  }
+
+  bool take(char symbol) {
+    skip();
+    if (*cursor != symbol) {
+      return false;
+    }
+    ++cursor;
+    return true;
+  }
+
+  void expect(char symbol, const char* message) {
+    if (!take(symbol)) {
+      fail(message);
+    }
+  }
+
+  bool word(const char* keyword) {
+    skip();
+    const char* end = cursor;
+    while (*keyword != '\0' && *end == *keyword) {
+      ++end;
+      ++keyword;
+    }
+    if (*keyword != '\0' || identifier_char(*end)) {
+      return false;
+    }
+    cursor = end;
+    return true;
+  }
+
+  Name name() {
+    skip();
+    Name result{cursor, 0};
+    if (!letter(*cursor)) {
+      fail("Identificador esperado.");
+      return result;
+    }
+    while (identifier_char(*cursor)) {
+      ++cursor;
+      ++result.size;
+    }
+    return result;
+  }
+
+  int variable(Name identifier) const {
+    for (unsigned int i = 0; i < variable_count; ++i) {
+      if (equal(variables[i].name, identifier)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  int primary() {
+    skip();
+    if (take('(')) {
+      const int value = expression();
+      expect(')', "Esperado ')'.");
+      return value;
+    }
+    if (digit(*cursor)) {
+      uint32_t value = 0;
+      while (digit(*cursor)) {
+        const uint32_t next = *cursor++ - '0';
+        if (value > (0x7fffffffu - next) / 10) {
+          fail("Numero inteiro fora do limite.");
+          return 0;
+        }
+        value = value * 10 + next;
+      }
+      return static_cast<int>(value);
+    }
+    const int index = variable(name());
+    if (index < 0) {
+      fail("Variavel nao declarada.");
+      return 0;
+    }
+    return variables[index].value;
+  }
+
+  int unary() {
+    if (take('-')) {
+      return static_cast<int>(0u - static_cast<uint32_t>(unary()));
+    }
+    return primary();
+  }
+
+  int product() {
+    int value = unary();
+    while (!error && take('*')) {
+      value = static_cast<int>(static_cast<uint32_t>(value) * static_cast<uint32_t>(unary()));
+    }
+    return value;
+  }
+
+  int sum() {
+    int value = product();
+    while (!error) {
+      if (take('+')) {
+        value = static_cast<int>(static_cast<uint32_t>(value) + static_cast<uint32_t>(product()));
+      } else if (take('-')) {
+        value = static_cast<int>(static_cast<uint32_t>(value) - static_cast<uint32_t>(product()));
+      } else {
+        break;
+      }
+    }
+    return value;
+  }
+
+  int relational() {
+    int left = sum();
+    while (!error) {
+      skip();
+      if (prefix(cursor, "<=")) {
+        cursor += 2;
+        left = left <= sum();
+      } else if (prefix(cursor, ">=")) {
+        cursor += 2;
+        left = left >= sum();
+      } else if (take('<')) {
+        left = left < sum();
+      } else if (take('>')) {
+        left = left > sum();
+      } else {
+        break;
+      }
+    }
+    return left;
+  }
+
+  int expression() {
+    int left = relational();
+    while (!error) {
+      skip();
+      if (prefix(cursor, "==")) {
+        cursor += 2;
+        left = left == relational();
+      } else if (prefix(cursor, "!=")) {
+        cursor += 2;
+        left = left != relational();
+      } else {
+        break;
+      }
+    }
+    return left;
+  }
+
+  void declaration() {
+    const Name identifier = name();
+    if (error) {
+      return;
+    }
+    if (variable(identifier) >= 0 || variable_count == variable_limit) {
+      fail("Variavel duplicada ou limite de variaveis atingido.");
+      return;
+    }
+    const int value = take('=') ? expression() : 0;
+    expect(';', "Esperado ';' apos a declaracao.");
+    if (!error) {
+      variables[variable_count++] = {identifier, value};
+    }
+  }
+
+  static void print_number(GJTecOS& terminal, int value) {
+    uint32_t magnitude = static_cast<uint32_t>(value);
+    if (value < 0) {
+      terminal.put_char('-');
+      magnitude = 0u - magnitude;
+    }
+    char digits[10];
+    unsigned int count = 0;
+    do {
+      digits[count++] = '0' + magnitude % 10;
+      magnitude /= 10;
+    } while (magnitude != 0);
+    while (count > 0) {
+      terminal.put_char(digits[--count]);
+    }
+  }
+
+  // The strings live in the saved source. Validate them before rendering.
+  void output(bool formatted, bool execute) {
+    expect('(', "Esperado '('.");
+    if (error || !take('"')) {
+      fail("Texto entre aspas esperado.");
+      return;
+    }
+    const char* start = cursor;
+    unsigned int conversions = 0;
+    while (*cursor != '\0' && *cursor != '\n' && *cursor != '"') {
+      if (*cursor == '\\') {
+        ++cursor;
+        if (*cursor != 'n' && *cursor != '\\' && *cursor != '"') {
+          fail("Escape de texto invalido.");
+          return;
+        }
+      } else if (formatted && *cursor == '%') {
+        ++cursor;
+        if (*cursor == 'd') {
+          if (++conversions > 1) {
+            fail("printf aceita um marcador %d.");
+            return;
+          }
+        } else if (*cursor != '%') {
+          fail("printf aceita %d e %%.");
+          return;
+        }
+      }
+      ++cursor;
+    }
+    if (*cursor != '"') {
+      fail("Texto sem aspas de fechamento.");
+      return;
+    }
+    const char* end = cursor++;
+    int value = 0;
+    if (conversions) {
+      expect(',', "Informe o valor de %d.");
+      value = expression();
+    }
+    expect(')', "Esperado ')' na chamada.");
+    expect(';', "Esperado ';' apos a chamada.");
+    if (!execute || error) {
+      return;
+    }
+
+    while (start < end) {
+      char character = *start++;
+      if (character == '\\') {
+        character = *start++;
+        terminal.put_char(character == 'n' ? '\n' : character);
+      } else if (formatted && character == '%') {
+        if (*start++ == 'd') {
+          print_number(terminal, value);
+        } else {
+          terminal.put_char('%');
+        }
+      } else {
+        terminal.put_char(character);
+      }
+    }
+    if (!formatted) {
+      terminal.put_char('\n');
+    }
+  }
+
+  void block(bool execute) {
+    expect('{', "Esperado '{'.");
+    while (!error && !take('}')) {
+      statement(execute && !returned);
+    }
+  }
+
+  bool tick() {
+    if (++steps > step_limit) {
+      fail("Limite de execucao atingido.");
+      return false;
+    }
+    return true;
+  }
+
+  void statement(bool execute) {
+    if (execute && !tick()) {
+      return;
+    }
+    if (word("if")) {
+      expect('(', "Esperado '(' apos if.");
+      const int condition = expression();
+      expect(')', "Esperado ')' apos if.");
+      block(execute && condition != 0);
+      if (!error && word("else")) {
+        block(execute && condition == 0);
+      }
+    } else if (word("while")) {
+      const char* condition_start = cursor;
+      do {
+        cursor = condition_start;
+        expect('(', "Esperado '(' apos while.");
+        const int condition = expression();
+        expect(')', "Esperado ')' apos while.");
+        const bool iterate = !error && execute && condition != 0;
+        if (iterate && !tick()) {
+          return;
+        }
+        block(iterate);
+        if (!iterate) {
+          break;
+        }
+      } while (!error && !returned);
+    } else if (word("return")) {
+      expression();
+      expect(';', "Esperado ';' apos return.");
+      if (execute) {
+        returned = true;
+      }
+    } else if (word("printf")) {
+      output(true, execute);
+    } else if (word("puts")) {
+      output(false, execute);
+    } else {
+      const int index = variable(name());
+      if (index < 0) {
+        fail("Variavel ou funcao desconhecida.");
+        return;
+      }
+      expect('=', "Esperado '=' na atribuicao.");
+      const int value = expression();
+      expect(';', "Esperado ';' apos a atribuicao.");
+      if (execute && !error) {
+        variables[index].value = value;
+      }
+    }
+  }
+
+  void parse(const char* source, bool execute) {
+    cursor = source;
+    variable_count = 0;
+    steps = 0;
+    returned = false;
+    if (take('#')) {
+      if (!word("include")) {
+        fail("Diretiva desconhecida.");
+        return;
+      }
+      skip();
+      if (!prefix(cursor, "<stdio.h>")) {
+        fail("Cabecalho aceito: <stdio.h>.");
+        return;
+      }
+      cursor += 9;
+    }
+    if (!word("int") || !word("main") || !take('(')) {
+      fail("Use int main(void) ou int main().");
+      return;
+    }
+    word("void");
+    expect(')', "Esperado ')' em main.");
+    expect('{', "Esperado '{' em main.");
+    while (!error && word("int")) {
+      declaration();
+    }
+    while (!error && !take('}')) {
+      statement(execute && !returned);
+    }
+    skip();
+    if (*cursor != '\0') {
+      fail("Texto inesperado apos main.");
+    }
+  }
+
+public:
+  explicit CProgram(GJTecOS& terminal) : terminal(terminal) {}
+
+  void run(const char* source) {
+    parse(source, false);
+    if (!error) {
+      parse(source, true);
+    }
+    if (!error) {
+      terminal.put_char('\n');
+      return;
+    }
+    int line = 1;
+    for (const char* at = source; at < error_at; ++at) {
+      if (*at == '\n') {
+        ++line;
+      }
+    }
+    terminal.printf("\nC, linha ");
+    print_number(terminal, line);
+    terminal.printf(": ");
+    terminal.printf(error);
+    terminal.printf("\n");
+  }
+
+  static void show_library(GJTecOS& terminal) {
+    terminal.printf("C interpretado: int main(void) ou int main().\n");
+    terminal.printf("Declare ate 16 variaveis int no inicio de main.\n");
+    terminal.printf("Use atribuicao, +, -, *, comparacoes e parenteses.\n");
+    terminal.printf("if, else e while usam blocos entre chaves. return encerra main.\n");
+    terminal.printf("puts(\"Texto\"); imprime uma linha.\n");
+    terminal.printf("printf(\"Valor: %d\\n\", valor); aceita um %d e %%.\n");
+    terminal.printf("#include <stdio.h> e opcional. Comentarios // e /* */.\n");
+    terminal.printf("Edite com editar ola.c, salve e execute com c ola.c.\n");
+  }
+
+  static const char* example(bool count) {
+    return count
+        ? "#include <stdio.h>\n"
+          "int main(void) {\n"
+          "  int n = 3;\n"
+          "  while (n > 0) {\n"
+          "    printf(\"%d\\n\", n);\n"
+          "    n = n - 1;\n"
+          "  }\n"
+          "  return 0;\n"
+          "}\n"
+        : "#include <stdio.h>\n"
+          "int main(void) {\n"
+          "  puts(\"Ola, GJ-TEC-OS!\");\n"
+          "  return 0;\n"
+          "}\n";
+  }
+};
