@@ -76,7 +76,7 @@ void GJTecOS::read_line(char* line, unsigned int capacity){
 
   // Scancodes PS/2 (set 1), indexados a partir da tecla 1.
   static constexpr char keys[] = "1234567890\0\0\0\0qwertyuiop\0\0\0\0"
-                                 "asdfghjkl\0\0\0\0\0zxcvbnm";
+                                 "asdfghjkl\0\0\0\0\0zxcvbnm,./";
   unsigned int length = 0;
   for (;;) {
     uint8_t code = read_key_scancode();

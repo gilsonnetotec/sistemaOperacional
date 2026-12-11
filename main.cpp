@@ -1,4 +1,4 @@
-#include "kernel.hpp"
+#include "filesystem.hpp"
 
 namespace {
 
@@ -19,10 +19,88 @@ bool is_number(const char* text) {
   return true;
 }
 
+char* next_argument(char* word) {
+  while (*word != '\0' && *word != ' ') {
+    ++word;
+  }
+  if (*word != '\0') {
+    *word++ = '\0';
+  }
+  while (*word == ' ') {
+    ++word;
+  }
+  return word;
+}
+
+enum class Action { help, clear, reboot, list, pwd, cd, mkdir, read, write };
+
+struct Command {
+  const char* name;
+  Action action;
+  const char* syntax;
+  const char* description;
+  unsigned int arguments;
+};
+
+constexpr Command commands[] = {
+  {"ajuda", Action::help, "ajuda", "Lista os comandos e atalhos", 0},
+  {"limpar", Action::clear, "limpar", "Limpa a tela", 0},
+  {"reiniciar", Action::reboot, "reiniciar", "Reinicia o sistema", 0},
+  {"ls", Action::list, "ls", "Lista o diretorio atual", 0},
+  {"pwd", Action::pwd, "pwd", "Exibe o caminho atual", 0},
+  {"cd", Action::cd, "cd <nome|..|/>", "Entra em uma pasta, sobe ou volta a raiz", 1},
+  {"mkdir", Action::mkdir, "mkdir <nome>", "Cria uma pasta no diretorio atual", 1},
+  {"ler", Action::read, "ler <nome>", "Exibe o texto de um arquivo", 1},
+  {"escrever", Action::write, "escrever <nome> <texto>", "Cria ou sobrescreve um arquivo", 2},
+};
+
+void show_help(GJTecOS& terminal) {
+  terminal.printf("GJ-TEC-OS | x86 (32 bits)\n");
+  terminal.printf("Sistema experimental com console e diretorios em memoria.\n\n");
+  terminal.printf("COMANDOS\n");
+  for (const Command& command : commands) {
+    terminal.printf(command.syntax);
+    terminal.printf(" - ");
+    terminal.printf(command.description);
+    terminal.printf("\n");
+  }
+  terminal.printf("\nExemplo: escrever notas.txt ola mundo\n");
+  terminal.printf("Digite 007 para exibir um numero.\n");
+  terminal.printf("Enter envia | Backspace apaga | Esc reinicia\n");
+}
+
+void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
+                 const char* name, const char* text) {
+  if ((command.arguments == 0 && *name != '\0') ||
+      (command.arguments == 1 && (*name == '\0' || *text != '\0')) ||
+      (command.arguments == 2 && (*name == '\0' || *text == '\0'))) {
+    terminal.printf("Uso: ");
+    terminal.printf(command.syntax);
+    terminal.printf("\n");
+    return;
+  }
+
+  switch (command.action) {
+    case Action::help: show_help(terminal); break;
+    case Action::clear: terminal.clear_screen(); break;
+    case Action::reboot:
+      terminal.printf("Reiniciando o sistema...\n");
+      terminal.reboot_system();
+      break;
+    case Action::list: fs.list(terminal); break;
+    case Action::pwd: fs.pwd(terminal); break;
+    case Action::cd: terminal.printf(fs.change_directory(name)); break;
+    case Action::mkdir: terminal.printf(fs.make_directory(name)); break;
+    case Action::read: fs.read(terminal, name); break;
+    case Action::write: terminal.printf(fs.write(name, text)); break;
+  }
+}
+
 } // namespace
 
 extern "C" void kmain(void*, unsigned int) {
   GJTecOS terminal;
+  FileSystem fs;
   char line[64];
 
   terminal.printf("GJ OS SISTEMA\n");
@@ -47,20 +125,24 @@ extern "C" void kmain(void*, unsigned int) {
     if (*input == '\0') {
       continue;
     }
-    if (equals(input, "ajuda")) {
-      terminal.printf("ajuda     Lista os comandos\n");
-      terminal.printf("limpar    Limpa a tela\n");
-      terminal.printf("reiniciar Reinicia o sistema\n");
-      terminal.printf("Digite um numero para exibi-lo.\n");
-    } else if (equals(input, "limpar")) {
-      terminal.clear_screen();
-    } else if (equals(input, "reiniciar")) {
-      terminal.printf("Reiniciando o sistema...\n");
-      terminal.reboot_system();
-    } else if (is_number(input)) {
+    if (is_number(input)) {
       terminal.printf("Numero recebido: ");
       terminal.printf(input);
       terminal.printf("\n");
+      continue;
+    }
+
+    char* name = next_argument(input);
+    char* content = next_argument(name);
+    const Command* match = nullptr;
+    for (const Command& command : commands) {
+      if (equals(input, command.name)) {
+        match = &command;
+        break;
+      }
+    }
+    if (match) {
+      run_command(terminal, fs, *match, name, content);
     } else {
       terminal.printf("Comando desconhecido. Digite ajuda.\n");
     }

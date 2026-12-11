@@ -1,0 +1,8 @@
+ls
+cd arquivos
+mkdir notas
+cd notas
+escrever teste.txt ola mundo
+ler teste.txt
+pwd
+cd /
