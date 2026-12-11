@@ -8,7 +8,7 @@ CXXFLAGS = -m64 -ffreestanding -mno-red-zone -mgeneral-regs-only -fno-pie -O2 -W
 ASFLAGS = --64
 LDFLAGS = -melf_x86_64 -z max-page-size=0x1000
 
-objs = loader.o kernel.o main.o kernel_runtime.o
+objs = loader.o kernel.o main.o kernel_runtime.o cpu_faults.o cpu_fault_stubs.o
 runtime_archives = $(foreach lib,libsupc++.a libgcc_eh.a libgcc.a,$(shell $(CXX) -print-file-name=$(lib)))
 
 $(TARGET): $(KERNEL_ELF)
@@ -23,7 +23,7 @@ $(KERNEL_ELF): linker.ld $(objs)
 %.o: %.s Makefile
 	$(AS) $(ASFLAGS) -o $@ $<
 
-main.o kernel.o kernel_runtime.o: $(wildcard *.hpp)
+main.o kernel.o kernel_runtime.o cpu_faults.o: $(wildcard *.hpp)
 
 install: $(TARGET)
 	sudo cp $< /boot/$(TARGET)

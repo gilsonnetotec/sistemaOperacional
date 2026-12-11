@@ -4,6 +4,7 @@
 #include "console_input.hpp"
 #include "external_fat.hpp"
 #include "kernel_runtime.hpp"
+#include "cpu_faults.hpp"
 
 namespace {
 
@@ -65,8 +66,8 @@ constexpr Command commands[] = {
   {"editar", Action::edit, "editar <nome>", "Edita texto (ate 1023 caracteres)", 1, false, {PathArgument::file}},
   {"rm", Action::rm, "rm <nome>", "Remove arquivo desta pasta", 1, false, {PathArgument::file}},
   {"asm", Action::assembly, "asm <nome>", "Interpreta Assembly", 1, false, {PathArgument::file}},
-  {"asmlib", Action::assembly_library, "asmlib", "Referencia de Assembly", 0},
-  {"asmexemplo", Action::assembly_example, "asmexemplo <tipo> <nome>", "Salva um exemplo", 2},
+  {"asmlib", Action::assembly_library, "asmlib [cabecalho.h]", "Bibliotecas ASM", 1, true},
+  {"asmexemplo", Action::assembly_example, "asmexemplo <tipo> <nome>", "Exemplo ASM", 2},
   {"c", Action::c, "c <nome>", "Interpreta C", 1, false, {PathArgument::file}},
   {"clib", Action::c_library, "clib [cabecalho.h]", "Lista as bibliotecas C", 1, true},
   {"cexemplo", Action::c_example, "cexemplo <tipo> <nome>", "Salva um exemplo C", 2},
@@ -164,7 +165,7 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
     case Action::mkdir: terminal.printf(fs.make_directory(name)); break;
     case Action::read: fs.read(terminal, name); break;
     case Action::edit: TextEditor(terminal, fs).run(name); break;
-    case Action::assembly_library: AssemblyProgram::show_library(terminal); break;
+    case Action::assembly_library: AssemblyProgram::show_library(terminal, name); break;
     case Action::c_library: CProgram::show_library(terminal, name); break;
     case Action::cpp_library:
       CppLibrary::show(terminal, {name, text_length(name)});
@@ -178,11 +179,11 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
       if (*error != '\0') {
         terminal.printf(error);
       } else if (command.action == Action::run_executable) {
-        terminal.printf(Bytecode::execute(terminal, source));
+        terminal.printf(Bytecode::execute(terminal, fs, source));
       } else if (command.action == Action::c || command.action == Action::cpp) {
-        CProgram(terminal, command.action == Action::cpp).run(source);
+        CProgram(terminal, command.action == Action::cpp, &fs).run(source);
       } else {
-        AssemblyProgram(terminal).run(source);
+        AssemblyProgram(terminal, &fs).run(source);
       }
       break;
     }
@@ -233,13 +234,15 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
         program = CProgram::library_example();
       } else if (equals(name, "memoria")) {
         program = CProgram::memory_example();
+      } else if (equals(name, "arquivos")) {
+        program = CProgram::files_example();
       } else if (equals(name, "ola") || equals(name, "contagem")) {
         program = CProgram::example(equals(name, "contagem"));
       }
       if (!program) {
         terminal.printf(command.action == Action::c_example
-                            ? "Exemplos C: ola, contagem, biblioteca e memoria.\n"
-                            : "Exemplos Assembly: contagem, letras e memoria.\n");
+                            ? "Exemplos C: ola, contagem, biblioteca, memoria e arquivos.\n"
+                            : "Exemplos Assembly: contagem, letras, memoria e arquivos.\n");
         break;
       }
       const char* error = fs.save_example(text, program);
@@ -275,6 +278,7 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
 static_assert(sizeof(void*) == 8, "O kernel requer compilacao em 64 bits.");
 
 extern "C" void kmain(void*, unsigned int) {
+  install_cpu_fault_handlers();
   runtime_init();
   GJTecOS terminal;
   FileSystem fs;

@@ -1,2 +1,4 @@
 /gj-tec-os.elf
 /kernel_runtime.o
+/cpu_faults.o
+/cpu_fault_stubs.o

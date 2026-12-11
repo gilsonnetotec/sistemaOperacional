@@ -1,10 +1,11 @@
 #pragma once
 
 #include "program_memory.hpp"
+#include "filesystem.hpp"
 
 class CLibrary {
 public:
-  enum class Header { stdio, stdlib, string, ctype, limits, stdint, stdbool, assert, gjmath, gjmem };
+  enum class Header { stdio, stdlib, string, ctype, limits, stdint, stdbool, assert, gjmath, gjmem, gjfs, gjbits, gjtext };
   struct Text {
     const char* data = nullptr;
     unsigned int size = 0;
@@ -26,7 +27,11 @@ public:
     strlen_fn, strcmp_fn, strncmp_fn, strnlen_fn,
     isalnum_fn, isalpha_fn, isblank_fn, iscntrl_fn, isdigit_fn,
     isgraph_fn, islower_fn, isprint_fn, ispunct_fn, isspace_fn, isupper_fn, isxdigit_fn,
-    tolower_fn, toupper_fn, assert_fn, min_fn, max_fn, clamp_fn, gcd_fn, isqrt_fn, ipow_fn, alloc_fn, resize_fn, release_fn, get_fn, set_fn
+    tolower_fn, toupper_fn, assert_fn, min_fn, max_fn, clamp_fn, gcd_fn, isqrt_fn, ipow_fn, alloc_fn, resize_fn, release_fn, get_fn, set_fn,
+    file_exists_fn, dir_exists_fn, file_size_fn, file_byte_fn, file_write_fn, file_append_fn,
+    file_remove_fn, dir_make_fn, file_print_fn, bit_count_fn, bit_width_fn, bit_single_fn,
+    bit_leading_fn, bit_trailing_fn, bit_rotl_fn, bit_rotr_fn, text_find_fn, text_crc32_fn,
+    text_parse_fn, text_print_fn, lcm_fn
   };
   static constexpr Function functions[] = {
     {"putchar", Header::stdio, 1, 0, "putchar(c) - escreve um caractere"},
@@ -65,9 +70,30 @@ public:
     {"free_ints", Header::gjmem, 1, 0, "free_ints(id) - libera o vetor"},
     {"get_int", Header::gjmem, 2, 0, "get_int(id, i) - le um inteiro pelo indice"},
     {"set_int", Header::gjmem, 3, 0, "set_int(id, i, n) - grava um inteiro pelo indice"},
+    {"file_exists", Header::gjfs, 1, 1, "file_exists(nome) - verifica se um arquivo existe"},
+    {"dir_exists", Header::gjfs, 1, 1, "dir_exists(nome) - verifica se uma pasta existe"},
+    {"file_size", Header::gjfs, 1, 1, "file_size(nome) - tamanho do arquivo em bytes"},
+    {"file_byte", Header::gjfs, 2, 1, "file_byte(nome, i) - le um byte; -1 no fim"},
+    {"file_write", Header::gjfs, 2, 3, "file_write(nome, texto) - salva ou sobrescreve"},
+    {"file_append", Header::gjfs, 2, 3, "file_append(nome, texto) - cria ou acrescenta"},
+    {"file_remove", Header::gjfs, 1, 1, "file_remove(nome) - remove um arquivo"},
+    {"dir_make", Header::gjfs, 1, 1, "dir_make(nome) - cria uma pasta"},
+    {"file_print", Header::gjfs, 1, 1, "file_print(nome) - exibe o conteudo do arquivo"},
+    {"bit_count", Header::gjbits, 1, 0, "bit_count(n) - quantidade de bits 1"},
+    {"bit_width", Header::gjbits, 1, 0, "bit_width(n) - largura em bits"},
+    {"bit_single", Header::gjbits, 1, 0, "bit_single(n) - verifica se ha um unico bit 1"},
+    {"bit_leading", Header::gjbits, 1, 0, "bit_leading(n) - zeros no inicio"},
+    {"bit_trailing", Header::gjbits, 1, 0, "bit_trailing(n) - zeros no fim"},
+    {"bit_rotl", Header::gjbits, 2, 0, "bit_rotl(n, passos) - rotacao de 32 bits a esquerda"},
+    {"bit_rotr", Header::gjbits, 2, 0, "bit_rotr(n, passos) - rotacao de 32 bits a direita"},
+    {"text_find", Header::gjtext, 2, 3, "text_find(texto, busca) - indice ou -1"},
+    {"text_crc32", Header::gjtext, 1, 1, "text_crc32(texto) - soma de verificacao CRC-32"},
+    {"text_parse", Header::gjtext, 2, 1, "text_parse(texto, base) - converte bases de 2 a 36"},
+    {"text_print", Header::gjtext, 1, 1, "text_print(texto) - exibe sem pular linha"},
+    {"ilcm", Header::gjmath, 2, 0, "ilcm(a, b) - minimo multiplo comum"},
   };
   static constexpr unsigned int function_count = sizeof(functions) / sizeof(functions[0]);
-  static_assert(function_count == set_fn + 1);
+  static_assert(function_count == lcm_fn + 1);
 
   struct NamedHeader {
     const char* name;
@@ -77,7 +103,8 @@ public:
     {"stdio.h", Header::stdio}, {"stdlib.h", Header::stdlib}, {"string.h", Header::string},
     {"ctype.h", Header::ctype}, {"limits.h", Header::limits}, {"stdint.h", Header::stdint},
     {"stdbool.h", Header::stdbool}, {"assert.h", Header::assert}, {"gjmath.h", Header::gjmath},
-    {"gjmem.h", Header::gjmem},
+    {"gjmem.h", Header::gjmem}, {"gjfs.h", Header::gjfs}, {"gjbits.h", Header::gjbits},
+    {"gjtext.h", Header::gjtext},
   };
 
   struct Constant {
@@ -98,6 +125,7 @@ public:
 private:
   uint32_t random_state = 1;
   ProgramMemory memory;
+  FileSystem* filesystem;
 
   struct Reader {
     Text text;
@@ -184,7 +212,151 @@ private:
     }
   }
 
+  static uint32_t gcd(uint32_t x, uint32_t y) {
+    while (y != 0) {
+      const uint32_t remainder = x % y;
+      x = y;
+      y = remainder;
+    }
+    return x;
+  }
+
+  static unsigned int raw_length(const char* text) {
+    unsigned int size = 0;
+    while (text[size] != '\0') {
+      ++size;
+    }
+    return size;
+  }
+
+  static void print_character(GJTecOS& terminal, unsigned int character) {
+    if (character == '\t') {
+      terminal.printf("    ");
+    } else if (character == '\n' || (character >= ' ' && character <= '~')) {
+      terminal.put_char(static_cast<char>(character));
+    }
+  }
+
+  static bool decode(Text source, char* destination, unsigned int capacity) {
+    Reader reader{source};
+    unsigned int size = 0;
+    for (int character = reader.next(); character != 0; character = reader.next()) {
+      if (size + 1 == capacity) {
+        return false;
+      }
+      destination[size++] = static_cast<char>(character);
+    }
+    destination[size] = '\0';
+    return true;
+  }
+
+  const char* file_call(GJTecOS& terminal, unsigned int id, const Value* args, uint32_t& result) {
+    char name[24];
+    if (!filesystem || !filesystem->has_disk()) {
+      return "Disco do sistema indisponivel.";
+    }
+    if (!decode(args[0].text, name, sizeof(name)) || !FileSystem::accepts_name(name)) {
+      return "Nome invalido no diretorio atual.";
+    }
+    const char* previous = filesystem->file_text(name);
+    switch (id) {
+      case file_exists_fn: result = previous != nullptr; return "";
+      case dir_exists_fn: result = filesystem->directory_exists(name); return "";
+      case dir_make_fn: return filesystem->make_directory(name);
+      case file_remove_fn: return filesystem->remove_file(name);
+      case file_write_fn:
+      case file_append_fn: {
+        char content[FileSystem::text_capacity];
+        unsigned int offset = 0;
+        if (id == file_append_fn && previous) {
+          for (; previous[offset] != '\0'; ++offset) {
+            content[offset] = previous[offset];
+          }
+        }
+        if (!decode(args[1].text, content + offset, sizeof(content) - offset)) {
+          return "Texto excede a capacidade do arquivo.";
+        }
+        return filesystem->write(name, content);
+      }
+    }
+    if (!previous) {
+      return "Arquivo inexistente.";
+    }
+    const unsigned int size = raw_length(previous);
+    if (id == file_size_fn) {
+      result = size;
+    } else if (id == file_byte_fn) {
+      result = args[1].number < size ? static_cast<uint8_t>(previous[args[1].number]) : 0xffffffffu;
+    } else {
+      for (unsigned int i = 0; i < size; ++i) {
+        print_character(terminal, static_cast<uint8_t>(previous[i]));
+      }
+      result = size;
+    }
+    return "";
+  }
+
+  static uint32_t text_find(Text text, Text pattern) {
+    Reader start{text};
+    uint32_t position = 0;
+    for (;;) {
+      Reader subject = start;
+      Reader search{pattern};
+      int character;
+      do {
+        character = search.next();
+        if (character == 0) {
+          return position;
+        }
+      } while (character == subject.next());
+      if (start.next() == 0) {
+        return 0xffffffffu;
+      }
+      ++position;
+    }
+  }
+
+  static const char* text_parse(Text text, unsigned int base, uint32_t& result) {
+    if (base < 2 || base > 36) {
+      return "Base deve estar entre 2 e 36.";
+    }
+    Reader reader{text};
+    int character = reader.next();
+    while (space(character)) {
+      character = reader.next();
+    }
+    const bool negative = character == '-';
+    if (negative || character == '+') {
+      character = reader.next();
+    }
+    const int first = character;
+    const uint32_t limit = negative ? 0x80000000u : 0x7fffffffu;
+    while (character != 0 && !space(character)) {
+      unsigned int value = 36;
+      if (digit(character)) value = character - '0';
+      else if (lower(character)) value = character - 'a' + 10;
+      else if (upper(character)) value = character - 'A' + 10;
+      if (value >= base || result > (limit - value) / base) {
+        return "Inteiro invalido ou fora do intervalo.";
+      }
+      result = result * base + value;
+      character = reader.next();
+    }
+    while (space(character)) {
+      character = reader.next();
+    }
+    if (first == 0 || space(first) || character != 0) {
+      return "Inteiro invalido.";
+    }
+    if (negative) {
+      result = 0u - result;
+    }
+    return "";
+  }
+
 public:
+  explicit CLibrary(FileSystem* filesystem = nullptr) : filesystem(filesystem) {}
+
   static bool matches(const char* name, Text text) {
     unsigned int i = 0;
     for (; i < text.size && name[i] != '\0'; ++i) {
@@ -263,14 +435,13 @@ public:
         result = a < b ? b : (a > maximum ? maximum : a);
         break;
       }
-      case gcd_fn: {
-        uint32_t x = magnitude(a), y = magnitude(b);
-        while (y != 0) {
-          const uint32_t remainder = x % y;
-          x = y;
-          y = remainder;
-        }
-        result = x;
+      case gcd_fn: result = gcd(magnitude(a), magnitude(b)); break;
+      case lcm_fn: {
+        if (a == 0 || b == 0) break;
+        const uint32_t x = magnitude(a), y = magnitude(b);
+        const uint64_t multiple = static_cast<uint64_t>(x / gcd(x, y)) * y;
+        if (multiple > 0x7fffffffu) return "Multiplo comum fora do intervalo.";
+        result = multiple;
         break;
       }
       case isqrt_fn: {
@@ -301,6 +472,49 @@ public:
         }
         break;
       }
+      case file_exists_fn: case dir_exists_fn: case file_size_fn:
+      case file_byte_fn: case file_write_fn: case file_append_fn:
+      case file_remove_fn: case dir_make_fn: case file_print_fn:
+        return file_call(terminal, id, args, result);
+      case bit_count_fn: {
+        for (uint32_t bits = args[0].number; bits != 0; bits &= bits - 1) {
+          ++result;
+        }
+        break;
+      }
+      case bit_width_fn: result = a == 0 ? 0 : 32 - __builtin_clz(args[0].number); break;
+      case bit_single_fn: result = a != 0 && (args[0].number & (args[0].number - 1)) == 0; break;
+      case bit_leading_fn: result = a == 0 ? 32 : __builtin_clz(args[0].number); break;
+      case bit_trailing_fn: result = a == 0 ? 32 : __builtin_ctz(args[0].number); break;
+      case bit_rotl_fn:
+      case bit_rotr_fn: {
+        const uint32_t bits = args[0].number;
+        const uint32_t distance = (id == bit_rotl_fn ? args[1].number : 0u - args[1].number) & 31;
+        result = (bits << distance) | (bits >> ((0u - distance) & 31));
+        break;
+      }
+      case text_find_fn: result = text_find(args[0].text, args[1].text); break;
+      case text_crc32_fn: {
+        Reader reader{args[0].text};
+        uint32_t crc = 0xffffffffu;
+        for (int character = reader.next(); character != 0; character = reader.next()) {
+          crc ^= character;
+          for (unsigned int bit = 0; bit < 8; ++bit) {
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0);
+          }
+        }
+        result = ~crc;
+        break;
+      }
+      case text_parse_fn: return text_parse(args[0].text, args[1].number, result);
+      case text_print_fn: {
+        Reader reader{args[0].text};
+        for (int character = reader.next(); character != 0; character = reader.next()) {
+          print_character(terminal, character);
+          ++result;
+        }
+        break;
+      }
       case alloc_fn: return memory.allocate(args[0].number, result);
       case resize_fn: return memory.resize(args[0].number, args[1].number);
       case release_fn: return memory.release(args[0].number);
@@ -313,17 +527,17 @@ public:
     return "";
   }
 
-  static bool list(GJTecOS& terminal, Text header) {
+  static bool list(GJTecOS& terminal, Text header, bool include_source_features = true) {
     for (const auto& item : headers) {
       if (!matches(item.name, header)) {
         continue;
       }
       terminal.printf(item.name);
       terminal.printf("\n");
-      if (item.id == Header::stdio) {
+      if (include_source_features && item.id == Header::stdio) {
         terminal.printf("puts(\"Texto\"); imprime uma linha.\n");
         terminal.printf("printf(\"Valor: %d\\n\", valor); aceita um %d e %%.\n");
-      } else if (item.id == Header::stdint) {
+      } else if (include_source_features && item.id == Header::stdint) {
         terminal.printf("int32_t: alias de int neste ambiente.\n");
       }
       for (const auto& function : functions) {

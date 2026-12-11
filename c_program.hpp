@@ -951,7 +951,8 @@ class CProgram {
   }
 
 public:
-  explicit CProgram(GJTecOS& terminal, bool cpp = false) : terminal(terminal), cpp(cpp) {}
+  explicit CProgram(GJTecOS& terminal, bool cpp = false, FileSystem* filesystem = nullptr)
+      : terminal(terminal), cpp(cpp), library(filesystem) {}
 
   void run(const char* source) {
     parse(source, false);
@@ -1006,7 +1007,7 @@ public:
     }
     terminal.printf("\nUse clib <cabecalho.h> para ver as funcoes e constantes.\n");
     terminal.printf("Funcoes de texto recebem literais entre aspas.\n");
-    terminal.printf("Exemplo: cexemplo biblioteca bibliotecas.c\n");
+    terminal.printf("Exemplos: cexemplo biblioteca bibliotecas.c | cexemplo arquivos io.c\n");
     terminal.printf("Edite com editar ola.c, salve e execute com c ola.c.\n");
     terminal.printf("Compile com cc ola.c ola.gje. Execute com exec ola.gje.\n");
   }
@@ -1041,6 +1042,22 @@ public:
         "  printf(\"raiz: %d\\n\", isqrt(81));\n"
         "  putchar(toupper('a'));\n"
         "  putchar('\\n');\n"
+        "  return 0;\n"
+        "}\n";
+  }
+
+  static const char* files_example() {
+    return
+        "#include <gjfs.h>\n"
+        "#include <gjbits.h>\n"
+        "#include <gjtext.h>\n"
+        "int main(void) {\n"
+        "  file_write(\"saida-c.txt\", \"C: arquivo salvo\\n\");\n"
+        "  file_append(\"saida-c.txt\", \"C: texto acrescentado\\n\");\n"
+        "  file_print(\"saida-c.txt\");\n"
+        "  printf(\"Bits: %d\\n\", bit_count(45));\n"
+        "  printf(\"Busca: %d\\n\", text_find(\"abcde\", \"cd\"));\n"
+        "  printf(\"Base 16: %d\\n\", text_parse(\"2a\", 16));\n"
         "  return 0;\n"
         "}\n";
   }

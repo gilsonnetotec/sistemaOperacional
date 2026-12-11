@@ -38,6 +38,8 @@ class AssemblyProgram {
     uint32_t immediate;
     const char* label;
     unsigned int line;
+    int library = -1;
+    CLibrary::Text texts[3]{};
   };
   struct Label {
     const char* name;
@@ -49,6 +51,7 @@ class AssemblyProgram {
   static constexpr unsigned int step_limit = 4096;
 
   GJTecOS& terminal;
+  FileSystem* filesystem;
   Instruction instructions[instruction_limit];
   Label labels[label_limit];
   unsigned int instruction_count = 0;
@@ -62,8 +65,17 @@ class AssemblyProgram {
     return *left == *right;
   }
 
-  static char* split(char* text, char separator) {
-    while (*text != '\0' && *text != separator) {
+  static char* split(char* text, char separator, bool quoted = false) {
+    bool inside = false;
+    while (*text != '\0') {
+      if (!inside && *text == separator) {
+        break;
+      }
+      if (quoted && *text == '"') {
+        inside = !inside;
+      } else if (inside && *text == '\\' && text[1] != '\0') {
+        ++text;
+      }
       ++text;
     }
     if (*text == '\0') {
@@ -151,10 +163,73 @@ class AssemblyProgram {
     return true;
   }
 
+  static void skip_spaces(const char*& text) {
+    while (*text == ' ' || *text == '\t') {
+      ++text;
+    }
+  }
+
+  static const char* parse_library_call(char* arguments, Instruction& instruction) {
+    char* tail = split(arguments, ',');
+    arguments = trim(arguments);
+    for (unsigned int service = 0; service < sizeof(service_names) / sizeof(service_names[0]); ++service) {
+      if (equal(arguments, service_names[service])) {
+        instruction.immediate = service;
+        return tail ? "Rotina recebe parametros somente por registradores." : "";
+      }
+    }
+
+    for (unsigned int id = 0; id < CLibrary::function_count; ++id) {
+      if (!equal(arguments, CLibrary::functions[id].name)) {
+        continue;
+      }
+      const auto& function = CLibrary::functions[id];
+      instruction.library = id;
+      const char* cursor = tail ? tail : "";
+      bool has_text = false;
+      for (unsigned int argument = 0; argument < function.count; ++argument) {
+        if (!(function.text_mask & (1u << argument))) {
+          continue;
+        }
+        skip_spaces(cursor);
+        if (has_text) {
+          if (*cursor != ',') {
+            return "Separe os textos da chamada com virgula.";
+          }
+          ++cursor;
+          skip_spaces(cursor);
+        }
+        if (*cursor != '"') {
+          return "Argumento de texto deve estar entre aspas.";
+        }
+        has_text = true;
+        const char* start = ++cursor;
+        while (*cursor != '\0' && *cursor != '"') {
+          if (*cursor == '\\') {
+            ++cursor;
+            if (*cursor != 'n' && *cursor != 'r' && *cursor != 't' &&
+                *cursor != '\\' && *cursor != '"') {
+              return "Escape de texto invalido.";
+            }
+          }
+          ++cursor;
+        }
+        if (*cursor != '"') {
+          return "Texto sem aspas de fechamento.";
+        }
+        instruction.texts[argument] = {start, static_cast<unsigned int>(cursor - start)};
+        ++cursor;
+      }
+      skip_spaces(cursor);
+      return *cursor != '\0' || (tail && !has_text) ? "Argumento extra em call." : "";
+    }
+    return "Rotina desconhecida. Consulte asmlib.";
+  }
+
   const char* assemble_line(char* line, unsigned int line_number) {
-    split(line, ';');
+    split(line, ';', true);
     line = trim(line);
-    if (char* rest = split(line, ':')) {
+    if (char* rest = split(line, ':', true)) {
       line = trim(line);
       if (!valid_label(line) || label_count == label_limit || label_target(line) >= 0) {
         return "Rotulo invalido, duplicado ou limite de rotulos atingido.";
@@ -215,15 +290,10 @@ class AssemblyProgram {
         instruction.label = arguments;
         break;
       case Op::call: {
-        unsigned int service = 0;
-        while (service < sizeof(service_names) / sizeof(service_names[0]) &&
-               !equal(arguments, service_names[service])) {
-          ++service;
+        const char* error = parse_library_call(arguments, instruction);
+        if (*error != '\0') {
+          return error;
         }
-        if (service == sizeof(service_names) / sizeof(service_names[0])) {
-          return "Rotina desconhecida. Consulte asmlib.";
-        }
-        instruction.immediate = service;
         break;
       }
       case Op::ret:
@@ -266,7 +336,7 @@ class AssemblyProgram {
 
   void execute() {
     uint32_t registers[4]{};
-    CLibrary library;
+    CLibrary library(filesystem);
     bool zero = false;
     unsigned int pc = 0;
     for (unsigned int step = 0; step < step_limit && pc < instruction_count; ++step) {
@@ -288,6 +358,21 @@ class AssemblyProgram {
         case Op::jz: if (zero) pc = value; break;
         case Op::jnz: if (!zero) pc = value; break;
         case Op::call:
+          if (instruction.library >= 0) {
+            const CLibrary::Value args[] = {
+              {registers[0], instruction.texts[0]},
+              {registers[1], instruction.texts[1]},
+              {registers[2], instruction.texts[2]},
+            };
+            uint32_t result = 0;
+            const char* error = library.call(terminal, instruction.library, args, result);
+            if (*error != '\0') {
+              report_error(instruction.line, error);
+              return;
+            }
+            registers[0] = result;
+            break;
+          }
           switch (static_cast<Service>(value)) {
             case Service::imprimir_numero: print_number(registers[0]); break;
             case Service::imprimir_caractere:
@@ -350,7 +435,8 @@ class AssemblyProgram {
   }
 
 public:
-  explicit AssemblyProgram(GJTecOS& terminal) : terminal(terminal) {}
+  explicit AssemblyProgram(GJTecOS& terminal, FileSystem* filesystem = nullptr)
+      : terminal(terminal), filesystem(filesystem) {}
 
   void run(char* source) {
     if (assemble(source)) {
@@ -411,6 +497,19 @@ public:
           patches[i] = code.branch(instruction.op == Op::jz ? ByteOp::nonzero : ByteOp::zero);
           break;
         case Op::call:
+          if (instruction.library >= 0) {
+            const auto& function = CLibrary::functions[instruction.library];
+            for (unsigned int argument = 0; argument < function.count; ++argument) {
+              if (function.text_mask & (1u << argument)) {
+                code.emit_string(instruction.texts[argument]);
+              } else {
+                code.emit(ByteOp::load, argument);
+              }
+            }
+            code.emit(ByteOp::library, instruction.library);
+            code.emit(ByteOp::store, 0);
+            break;
+          }
           switch (static_cast<Service>(instruction.immediate)) {
             case Service::imprimir_numero:
               code.emit(ByteOp::load, 0);
@@ -452,7 +551,13 @@ public:
     return true;
   }
 
-  static void show_library(GJTecOS& terminal) {
+  static void show_library(GJTecOS& terminal, const char* header) {
+    if (*header != '\0') {
+      if (!CLibrary::list(terminal, {header, length(header)}, false)) {
+        terminal.printf("Biblioteca desconhecida. Consulte asmlib.\n");
+      }
+      return;
+    }
     terminal.printf("Assembly interpretado | registradores eax, ebx, ecx, edx\n");
     terminal.printf("mov, add, sub, imul, and, or, xor, cmp: registrador e operando\n");
     terminal.printf("Numeros sem sinal em decimal ou hexadecimal (0x41).\n");
@@ -469,9 +574,21 @@ public:
     terminal.printf("Exemplo: asmexemplo contagem contagem.asm\n");
     terminal.printf("Edite com editar contagem.asm e execute com asm contagem.asm.\n");
     terminal.printf("Compile com as contagem.asm contagem.gje. Use exec contagem.gje.\n");
+    terminal.printf("call nome usa posicoes numericas em eax, ebx, ecx; retorna em eax.\n");
+    terminal.printf("Textos: call file_write, \"saida.txt\", \"Ola\".\n");
+    terminal.printf("Catalogos: asmlib gjfs.h, gjbits.h, gjtext.h ou gjmem.h.\n");
+    terminal.printf("Os demais cabecalhos de clib tambem podem ser consultados.\n");
   }
 
   static const char* example(const char* name) {
+    if (equal(name, "arquivos")) {
+      return "call file_write, \"saida-asm.txt\", \"Ola: ASM; pronto\\n\"\n"
+             "call file_print, \"saida-asm.txt\"\n"
+             "mov eax, 45\n"
+             "call bit_count\n"
+             "call imprimir_numero\n"
+             "ret\n";
+    }
     if (equal(name, "memoria")) {
       return "mov eax, 2\n"
              "call alocar\n"

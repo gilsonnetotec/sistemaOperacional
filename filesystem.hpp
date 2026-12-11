@@ -250,7 +250,7 @@ private:
       return false;
     }
     for (; *name != '\0'; ++name) {
-      if (*name == '/' || *name == ' ') {
+      if (*name <= ' ' || *name > '~' || *name == '/') {
         return false;
       }
     }
@@ -347,12 +347,26 @@ public:
     return "";
   }
 
-  const char* read_program(const char* name, char (&text)[text_capacity]) const {
+  static bool accepts_name(const char* name) {
+    return terminated(name, name_capacity) && valid_name(name);
+  }
+
+  bool directory_exists(const char* name) const {
     const int index = find(name);
-    if (index < 0 || entries[index].directory) {
+    return index >= 0 && entries[index].directory;
+  }
+
+  const char* file_text(const char* name) const {
+    const int index = find(name);
+    return index >= 0 && !entries[index].directory ? entries[index].text : nullptr;
+  }
+
+  const char* read_program(const char* name, char (&text)[text_capacity]) const {
+    const char* content = file_text(name);
+    if (!content) {
       return "Arquivo inexistente.\n";
     }
-    copy(text, text_capacity, entries[index].text);
+    copy(text, text_capacity, content);
     return "";
   }
 

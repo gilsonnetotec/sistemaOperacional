@@ -218,7 +218,7 @@ public:
     output[address + 1] = digits[target >> 5];
   }
 
-  static const char* execute(GJTecOS& terminal, const char* program) {
+  static const char* execute(GJTecOS& terminal, FileSystem& filesystem, const char* program) {
     for (unsigned int i = 0; i < start; ++i) {
       if (program[i] != header[i]) {
         return "Formato invalido. Compile o fonte com cc ou as.\n";
@@ -244,7 +244,7 @@ public:
 
     uint32_t locals[slots]{};
     CLibrary::Value stack[stack_limit];
-    CLibrary library;
+    CLibrary library(&filesystem);
     unsigned int depth = 0;
     struct Handler { unsigned int target; unsigned int depth; };
     Handler handlers[handler_limit];
