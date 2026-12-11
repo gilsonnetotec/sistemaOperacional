@@ -1,0 +1,105 @@
+#pragma once
+
+#include "c_library.hpp"
+
+class CppLibrary {
+  struct Header {
+    const char* name;
+    const char* summary;
+    const char* equivalent;
+  };
+
+  static constexpr Header headers[] = {
+    {"iostream", "std::cout << texto, caractere, inteiro ou std::endl", nullptr},
+    {"ostream", "std::endl em std::cout", nullptr},
+    {"algorithm", "std::min(a, b), std::max(a, b), std::clamp(n, minimo, maximo)", nullptr},
+    {"numeric", "std::gcd(a, b) para inteiros", nullptr},
+    {"limits", "std::numeric_limits<int>::min(), max() e lowest()", nullptr},
+    {"string_view", "std::string_view(\"texto\").size(), length(), empty(), compare(\"texto\")", nullptr},
+    {"cstdio", "std::puts, std::printf, std::putchar e std::getchar", "stdio.h"},
+    {"cstdlib", "std::abs, std::atoi, std::rand e std::srand", "stdlib.h"},
+    {"cstring", "std::strlen, std::strcmp e std::strncmp com literais", nullptr},
+    {"cctype", "std::isalpha, std::isdigit, std::toupper e demais rotinas ASCII", "ctype.h"},
+    {"cstdint", "std::int32_t e constantes INT32_MIN, INT32_MAX, UINT8_MAX, UINT16_MAX", nullptr},
+    {"climits", "Limites de tipos inteiros via CHAR_BIT, INT_MIN e INT_MAX", "limits.h"},
+    {"cassert", "assert(condicao) interrompe o programa se a condicao for falsa", nullptr},
+  };
+
+public:
+  static bool supports(CLibrary::Text name) {
+    for (const auto& header : headers) {
+      if (CLibrary::matches(header.name, name)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static int function_id(CLibrary::Text name) {
+    if (CLibrary::matches("min", name)) return CLibrary::min_fn;
+    if (CLibrary::matches("max", name)) return CLibrary::max_fn;
+    if (CLibrary::matches("clamp", name)) return CLibrary::clamp_fn;
+    if (CLibrary::matches("gcd", name)) return CLibrary::gcd_fn;
+
+    // The C facilities exposed in std use the same implementation as clib.
+    for (unsigned int i = 0; i <= CLibrary::toupper_fn; ++i) {
+      if (i != CLibrary::strnlen_fn && CLibrary::matches(CLibrary::functions[i].name, name)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  static void show(GJTecOS& terminal, CLibrary::Text name) {
+    if (name.size != 0) {
+      for (const auto& header : headers) {
+        if (CLibrary::matches(header.name, name)) {
+          terminal.printf(header.summary);
+          terminal.put_char('\n');
+          if (header.equivalent) {
+            terminal.printf("Detalhes das rotinas equivalentes: clib ");
+            terminal.printf(header.equivalent);
+            terminal.put_char('\n');
+          }
+          return;
+        }
+      }
+      terminal.printf("Cabecalho indisponivel. Consulte cpplib.\n");
+      return;
+    }
+
+    terminal.printf("Biblioteca C++ do GJ-TEC-OS | use cpplib <cabecalho>\n");
+    for (const auto& header : headers) {
+      terminal.printf(header.name);
+      terminal.printf(" - ");
+      terminal.printf(header.summary);
+      terminal.put_char('\n');
+    }
+    terminal.printf("\nSubconjunto com int, bool, const e literais de texto.\n");
+    terminal.printf("Exemplo: cppexemplo biblioteca.cpp\n");
+    terminal.printf("Use cxx biblioteca.cpp biblioteca.gje e exec biblioteca.gje.\n");
+  }
+
+  static const char* example() {
+    return
+        "#include <iostream>\n"
+        "#include <algorithm>\n"
+        "#include <numeric>\n"
+        "#include <string_view>\n"
+        "#include <limits>\n"
+        "#include <cstdint>\n"
+        "#include <cassert>\n"
+        "int main() {\n"
+        "  const std::int32_t n = std::clamp(14, 0, 10);\n"
+        "  bool ok = n;\n"
+        "  assert(ok == true);\n"
+        "  assert(std::numeric_limits<int>::lowest() < 0);\n"
+        "  assert(std::string_view(\"\").empty());\n"
+        "  assert(std::string_view(\"abc\").compare(\"abd\") < 0);\n"
+        "  std::cout << \"Limite: \" << n << std::endl;\n"
+        "  std::cout << \"MDC: \" << std::gcd(84, 18) << '\\n';\n"
+        "  std::cout << \"Letras: \" << std::string_view(\"GJ\").size() << std::endl;\n"
+        "  return 0;\n"
+        "}\n";
+  }
+};

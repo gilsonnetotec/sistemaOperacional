@@ -36,7 +36,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example };
 
 struct Command {
   const char* name;
@@ -50,31 +50,35 @@ struct Command {
 };
 
 constexpr Command commands[] = {
-  {"ajuda", Action::help, "ajuda", "Lista os comandos e atalhos", 0},
+  {"ajuda", Action::help, "ajuda", "Lista comandos e atalhos", 0},
   {"limpar", Action::clear, "limpar", "Limpa a tela", 0},
   {"reiniciar", Action::reboot, "reiniciar", "Reinicia o sistema", 0},
-  {"desligar", Action::shutdown, "desligar", "Desliga o sistema no QEMU", 0},
+  {"desligar", Action::shutdown, "desligar", "Desliga a maquina virtual", 0},
   {"ls", Action::list, "ls", "Lista o diretorio atual", 0},
   {"pwd", Action::pwd, "pwd", "Exibe o caminho atual", 0},
   {"cd", Action::cd, "cd <nome|..|/>", "Muda de pasta", 1, false, {PathArgument::directory}},
   {"mkdir", Action::mkdir, "mkdir <nome>", "Cria uma pasta", 1},
-  {"ler", Action::read, "ler <nome>", "Exibe o texto de um arquivo", 1, false, {PathArgument::file}},
+  {"ler", Action::read, "ler <nome>", "Le um arquivo de texto", 1, false, {PathArgument::file}},
   {"touch", Action::touch, "touch <nome>", "Cria arquivo vazio", 1, false, {PathArgument::file}},
   {"escrever", Action::write, "escrever <nome> <texto>", "Cria ou sobrescreve um arquivo", 2, false, {PathArgument::file}},
   {"editar", Action::edit, "editar <nome>", "Edita texto (ate 1023 caracteres)", 1, false, {PathArgument::file}},
-  {"rm", Action::rm, "rm <nome>", "Remove um arquivo do diretorio atual", 1, false, {PathArgument::file}},
-  {"asm", Action::assembly, "asm <nome>", "Executa um fonte Assembly", 1, false, {PathArgument::file}},
-  {"asmlib", Action::assembly_library, "asmlib", "Mostra instrucoes e rotinas Assembly", 0},
+  {"rm", Action::rm, "rm <nome>", "Remove arquivo desta pasta", 1, false, {PathArgument::file}},
+  {"asm", Action::assembly, "asm <nome>", "Interpreta Assembly", 1, false, {PathArgument::file}},
+  {"asmlib", Action::assembly_library, "asmlib", "Referencia de Assembly", 0},
   {"asmexemplo", Action::assembly_example, "asmexemplo <contagem|letras> <nome>", "Salva um exemplo", 2},
-  {"c", Action::c, "c <nome>", "Executa um fonte C", 1, false, {PathArgument::file}},
+  {"c", Action::c, "c <nome>", "Interpreta C", 1, false, {PathArgument::file}},
   {"clib", Action::c_library, "clib [cabecalho.h]", "Lista as bibliotecas C", 1, true},
   {"cexemplo", Action::c_example, "cexemplo <ola|contagem|biblioteca> <nome>", "Salva um exemplo C", 2},
-  {"cc", Action::compile_c, "cc <fonte> <saida.gje>", "Compila um fonte C", 2, false, {PathArgument::file, PathArgument::file}},
-  {"as", Action::compile_asm, "as <fonte> <saida.gje>", "Compila um fonte Assembly", 2, false, {PathArgument::file, PathArgument::file}},
+  {"cc", Action::compile_c, "cc <fonte> <saida.gje>", "Compila C", 2, false, {PathArgument::file, PathArgument::file}},
+  {"as", Action::compile_asm, "as <fonte> <saida.gje>", "Compila Assembly", 2, false, {PathArgument::file, PathArgument::file}},
   {"exec", Action::run_executable, "exec <arquivo.gje>", "Roda um executavel", 1, false, {PathArgument::file}},
-  {"history", Action::history, "history", "Lista 16 entradas da sessao", 0},
+  {"history", Action::history, "history", "Lista as ultimas entradas", 0},
   {"extls", Action::external_list, "extls [caminho]", "Lista pasta externa", 1, true, {}, true},
   {"extler", Action::external_read, "extler <caminho>", "Le texto externo", 1, false, {}, true},
+  {"cpp", Action::cpp, "cpp <fonte>", "Interpreta C++", 1, false, {PathArgument::file}},
+  {"cxx", Action::compile_cpp, "cxx <fonte> <saida.gje>", "Compila C++", 2, false, {PathArgument::file, PathArgument::file}},
+  {"cpplib", Action::cpp_library, "cpplib [cabecalho]", "Lista bibliotecas C++", 1, true},
+  {"cppexemplo", Action::cpp_example, "cppexemplo <nome>", "Salva exemplo C++", 1},
 };
 
 unsigned int text_length(const char* text) {
@@ -92,7 +96,7 @@ bool executable_name(const char* name) {
 }
 
 void show_help(GJTecOS& terminal) {
-  terminal.printf("GJ-TEC-OS | x86-64 | Console, arquivos, C e Assembly\n");
+  terminal.printf("GJ-TEC-OS | x86-64 | Console, arquivos, C, C++ e Assembly\n");
   unsigned int column = 0;
   for (const Command& command : commands) {
     const unsigned int width = text_length(command.syntax) + 3 + text_length(command.description);
@@ -113,8 +117,7 @@ void show_help(GJTecOS& terminal) {
   terminal.printf("\n");
   terminal.printf("007 exibe um numero | Enter envia | Backspace apaga | Esc reinicia\n");
   terminal.printf("Setas cima/baixo: historico | Tab: comandos, arquivos e pastas\n");
-  terminal.printf("Editor: Setas movem | Ctrl+S salva | Ctrl+Q ou Esc sai\n");
-  terminal.printf("Leitura externa: Enter continua | Esc sai da paginacao\n");
+  terminal.printf("Editor: setas, Ctrl+S, Ctrl+Q/Esc | Leitura externa: Enter/Esc\n");
 }
 
 void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
@@ -160,6 +163,10 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
     case Action::edit: TextEditor(terminal, fs).run(name); break;
     case Action::assembly_library: AssemblyProgram::show_library(terminal); break;
     case Action::c_library: CProgram::show_library(terminal, name); break;
+    case Action::cpp_library:
+      CppLibrary::show(terminal, {name, text_length(name)});
+      break;
+    case Action::cpp:
     case Action::c:
     case Action::assembly:
     case Action::run_executable: {
@@ -169,13 +176,14 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
         terminal.printf(error);
       } else if (command.action == Action::run_executable) {
         terminal.printf(Bytecode::execute(terminal, source));
-      } else if (command.action == Action::c) {
-        CProgram(terminal).run(source);
+      } else if (command.action == Action::c || command.action == Action::cpp) {
+        CProgram(terminal, command.action == Action::cpp).run(source);
       } else {
         AssemblyProgram(terminal).run(source);
       }
       break;
     }
+    case Action::compile_cpp:
     case Action::compile_c:
     case Action::compile_asm: {
       if (!executable_name(text) || equals(name, text)) {
@@ -190,9 +198,9 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
       }
       char output[FileSystem::text_capacity];
       Bytecode code(output, sizeof(output));
-      const bool compiled = command.action == Action::compile_c
-          ? CProgram(terminal).compile(source, code)
-          : AssemblyProgram(terminal).compile(source, code);
+      const bool compiled = command.action == Action::compile_asm
+          ? AssemblyProgram(terminal).compile(source, code)
+          : CProgram(terminal, command.action == Action::compile_cpp).compile(source, code);
       if (!compiled) {
         break;
       }
@@ -210,9 +218,13 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
       break;
     }
     case Action::assembly_example:
-    case Action::c_example: {
+    case Action::c_example:
+    case Action::cpp_example: {
       const char* program = nullptr;
-      if (command.action == Action::assembly_example) {
+      if (command.action == Action::cpp_example) {
+        program = CppLibrary::example();
+        text = name;
+      } else if (command.action == Action::assembly_example) {
         program = AssemblyProgram::example(name);
       } else if (equals(name, "biblioteca")) {
         program = CProgram::library_example();

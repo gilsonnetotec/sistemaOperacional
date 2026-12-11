@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bytecode.hpp"
+#include "cpp_library.hpp"
 
 class CProgram {
   using Name = CLibrary::Text;
@@ -8,11 +9,14 @@ class CProgram {
   struct Variable {
     Name name;
     int value;
+    bool immutable;
+    bool boolean;
   };
 
   static constexpr unsigned int variable_limit = 16;
   static constexpr unsigned int step_limit = 4096;
   GJTecOS& terminal;
+  bool cpp;
   Bytecode* compiler = nullptr;
   CLibrary library;
   bool evaluating = false;
@@ -166,32 +170,36 @@ class CProgram {
     return text;
   }
 
-  int function(Name identifier) {
-    unsigned int id = 0;
-    while (id < CLibrary::function_count &&
-           !CLibrary::matches(CLibrary::functions[id].name, identifier)) {
-      ++id;
+  bool token(const char* symbol) {
+    skip();
+    if (!prefix(cursor, symbol)) {
+      return false;
     }
-    if (id == CLibrary::function_count) {
-      fail("Funcao de biblioteca desconhecida. Consulte clib.");
-      return 0;
+    while (*symbol++ != '\0') {
+      ++cursor;
     }
-    const auto& function = CLibrary::functions[id];
-    CLibrary::Value args[3]{};
-    for (unsigned int i = 0; i < function.count && !error; ++i) {
-      if (i != 0) {
-        expect(',', "Esperado ',' entre argumentos.");
-      }
-      if (function.text_mask & (1u << i)) {
-        args[i].text = literal();
-        if (compiler && !error) {
-          compiler->emit_string(args[i].text);
-        }
-      } else {
-        args[i].number = expression();
-      }
+    return true;
+  }
+
+  bool std_prefix() {
+    const char* start = cursor;
+    if (cpp && word("std") && token("::")) {
+      return true;
     }
-    expect(')', "Esperado ')' na chamada da biblioteca.");
+    cursor = start;
+    return false;
+  }
+
+  bool std_word(const char* keyword) {
+    const char* start = cursor;
+    if (std_prefix() && word(keyword)) {
+      return true;
+    }
+    cursor = start;
+    return false;
+  }
+
+  int invoke(unsigned int id, const CLibrary::Value* args) {
     if (error) {
       return 0;
     }
@@ -208,11 +216,135 @@ class CProgram {
     return 0;
   }
 
+  void emit_text(CLibrary::Text text) {
+    if (compiler && !error) {
+      compiler->emit_string(text);
+    }
+  }
+
+  int function(Name identifier, bool qualified) {
+    int id = qualified ? CppLibrary::function_id(identifier) : -1;
+    if (!qualified) {
+      for (unsigned int i = 0; i < CLibrary::function_count; ++i) {
+        if (CLibrary::matches(CLibrary::functions[i].name, identifier)) {
+          id = i;
+          break;
+        }
+      }
+    }
+    if (id < 0) {
+      fail(qualified ? "Funcao std desconhecida. Consulte cpplib."
+                     : "Funcao de biblioteca desconhecida. Consulte clib.");
+      return 0;
+    }
+    const auto& function = CLibrary::functions[id];
+    CLibrary::Value args[3]{};
+    for (unsigned int i = 0; i < function.count && !error; ++i) {
+      if (i != 0) {
+        expect(',', "Esperado ',' entre argumentos.");
+      }
+      if (function.text_mask & (1u << i)) {
+        args[i].text = literal();
+        emit_text(args[i].text);
+      } else {
+        args[i].number = expression();
+      }
+    }
+    expect(')', "Esperado ')' na chamada da biblioteca.");
+    return invoke(id, args);
+  }
+
+  int constant(int value) {
+    if (compiler) {
+      compiler->emit(ByteOp::push, static_cast<uint32_t>(value));
+    }
+    return value;
+  }
+
+  int numeric_limits() {
+    if (!take('<') || !word("int") || !take('>') || !token("::")) {
+      fail("Use std::numeric_limits<int>::min(), max() ou lowest().");
+      return 0;
+    }
+    int value;
+    if (word("max")) {
+      value = 2147483647;
+    } else if (word("min") || word("lowest")) {
+      value = -2147483647 - 1;
+    } else {
+      fail("Membro de numeric_limits indisponivel.");
+      return 0;
+    }
+    expect('(', "Esperado '(' em numeric_limits.");
+    expect(')', "Esperado ')' em numeric_limits.");
+    return constant(value);
+  }
+
+  int string_view() {
+    expect('(', "Use std::string_view(\"texto\").");
+    CLibrary::Value args[2]{};
+    args[0].text = literal();
+    expect(')', "Esperado ')' apos o texto.");
+    expect('.', "Esperado metodo de string_view.");
+    if (error) {
+      return 0;
+    }
+    emit_text(args[0].text);
+    if (word("size") || word("length")) {
+      expect('(', "Esperado '(' em string_view.");
+      expect(')', "Esperado ')' em string_view.");
+      return invoke(CLibrary::strlen_fn, args);
+    }
+    if (word("empty")) {
+      expect('(', "Esperado '(' em string_view.");
+      expect(')', "Esperado ')' em string_view.");
+      const int value = invoke(CLibrary::strlen_fn, args);
+      constant(0);
+      emit(ByteOp::equal);
+      return value == 0;
+    }
+    if (word("compare")) {
+      expect('(', "Esperado '(' em compare.");
+      args[1].text = literal();
+      expect(')', "Esperado ')' em compare.");
+      emit_text(args[1].text);
+      return invoke(CLibrary::strcmp_fn, args);
+    }
+    fail("Metodo de string_view indisponivel.");
+    return 0;
+  }
+
   int evaluate(bool execute) {
     evaluating = execute;
     const int result = expression();
     evaluating = false;
     return result;
+  }
+
+  int character_literal() {
+    if (*cursor == '\0' || *cursor == '\n' || *cursor == '\'') {
+      fail("Literal de caractere invalido.");
+      return 0;
+    }
+    uint32_t value = static_cast<uint8_t>(*cursor++);
+    if (value == '\\') {
+      switch (*cursor) {
+        case 'n': value = '\n'; break;
+        case 't': value = '\t'; break;
+        case 'r': value = '\r'; break;
+        case '0': value = '\0'; break;
+        case '\'': value = '\''; break;
+        case '\\': value = '\\'; break;
+        default: fail("Escape de caractere invalido."); return 0;
+      }
+      ++cursor;
+    }
+    if (*cursor != '\'') {
+      fail("Esperada aspa simples no fim do caractere.");
+      return 0;
+    }
+    ++cursor;
+    return static_cast<int>(value);
   }
 
   int primary() {
@@ -223,32 +355,7 @@ class CProgram {
       return value;
     }
     if (take('\'')) {
-      if (*cursor == '\0' || *cursor == '\n' || *cursor == '\'') {
-        fail("Literal de caractere invalido.");
-        return 0;
-      }
-      uint32_t value = static_cast<uint8_t>(*cursor++);
-      if (value == '\\') {
-        switch (*cursor) {
-          case 'n': value = '\n'; break;
-          case 't': value = '\t'; break;
-          case 'r': value = '\r'; break;
-          case '0': value = '\0'; break;
-          case '\'': value = '\''; break;
-          case '\\': value = '\\'; break;
-          default: fail("Escape de caractere invalido."); return 0;
-        }
-        ++cursor;
-      }
-      if (*cursor != '\'') {
-        fail("Esperada aspa simples no fim do caractere.");
-        return 0;
-      }
-      ++cursor;
-      if (compiler) {
-        compiler->emit(ByteOp::push, value);
-      }
-      return static_cast<int>(value);
+      return constant(character_literal());
     }
     if (digit(*cursor)) {
       uint32_t value = 0;
@@ -260,14 +367,22 @@ class CProgram {
         }
         value = value * 10 + next;
       }
-      if (compiler) {
-        compiler->emit(ByteOp::push, value);
-      }
-      return static_cast<int>(value);
+      return constant(static_cast<int>(value));
     }
+    const bool qualified = std_prefix();
     const Name identifier = name();
+    if (qualified && CLibrary::matches("numeric_limits", identifier)) {
+      return numeric_limits();
+    }
+    if (qualified && CLibrary::matches("string_view", identifier)) {
+      return string_view();
+    }
     if (take('(')) {
-      return function(identifier);
+      return function(identifier, qualified);
+    }
+    if (qualified) {
+      fail("Nome std desconhecido. Consulte cpplib.");
+      return 0;
     }
     for (const auto& constant : CLibrary::constants) {
       if (CLibrary::matches(constant.name, identifier)) {
@@ -326,6 +441,9 @@ class CProgram {
     int left = sum();
     while (!error) {
       skip();
+      if (cpp && prefix(cursor, "<<")) {
+        break;
+      }
       if (prefix(cursor, "<=")) {
         cursor += 2;
         left = left <= sum();
@@ -366,7 +484,13 @@ class CProgram {
     return left;
   }
 
-  void declaration(bool execute) {
+  int boolean_value(int value) {
+    constant(0);
+    emit(ByteOp::different);
+    return value != 0;
+  }
+
+  void declaration(bool execute, bool immutable, bool boolean) {
     const Name identifier = name();
     if (error) {
       return;
@@ -376,13 +500,20 @@ class CProgram {
       return;
     }
     const bool initialized = take('=');
-    const int value = initialized ? evaluate(execute) : 0;
+    if (immutable && !initialized) {
+      fail("Variavel const exige um valor inicial.");
+      return;
+    }
+    int value = initialized ? evaluate(execute) : 0;
+    if (boolean && initialized) {
+      value = boolean_value(value);
+    }
     if (compiler && initialized) {
       compiler->emit(ByteOp::store, variable_count);
     }
     expect(';', "Esperado ';' apos a declaracao.");
     if (!error) {
-      variables[variable_count++] = {identifier, value};
+      variables[variable_count++] = {identifier, value, immutable, boolean};
     }
   }
 
@@ -487,6 +618,58 @@ class CProgram {
     }
   }
 
+  void stream_character(char character) {
+    if (character == '\t') {
+      for (unsigned int i = 0; i < 4; ++i) {
+        print(' ');
+      }
+    } else if (character == '\n' || (character >= ' ' && character <= '~')) {
+      print(character);
+    }
+  }
+
+  void stream(bool execute) {
+    if (!token("<<")) {
+      fail("Use std::cout << valor.");
+      return;
+    }
+    do {
+      skip();
+      if (*cursor == '"') {
+        const auto text = literal();
+        if (!error && (execute || compiler)) {
+          for (unsigned int i = 0; i < text.size; ++i) {
+            char character = text.data[i];
+            if (character == '\\') {
+              character = text.data[++i];
+              if (character == 'n') character = '\n';
+              if (character == 't') character = '\t';
+              if (character == 'r') character = '\r';
+            }
+            stream_character(character);
+          }
+        }
+      } else if (std_word("endl")) {
+        if (execute || compiler) {
+          print('\n');
+        }
+      } else if (take('\'')) {
+        const int character = character_literal();
+        if (!error && (execute || compiler)) {
+          stream_character(static_cast<char>(character));
+        }
+      } else {
+        const int value = evaluate(execute);
+        if (compiler) {
+          compiler->emit(ByteOp::print_signed);
+        } else if (execute && !error) {
+          print_number(terminal, value);
+        }
+      }
+    } while (!error && token("<<"));
+    expect(';', "Esperado ';' apos std::cout.");
+  }
+
   void block(bool execute) {
     expect('{', "Esperado '{'.");
     while (!error && !take('}')) {
@@ -555,27 +738,37 @@ class CProgram {
       if (execute) {
         returned = true;
       }
-    } else if (word("printf")) {
+    } else if (std_word("cout")) {
+      stream(execute);
+    } else if (word("printf") || std_word("printf")) {
       output(true, execute);
-    } else if (word("puts")) {
+    } else if (word("puts") || std_word("puts")) {
       output(false, execute);
     } else {
+      const bool qualified = std_prefix();
       const Name identifier = name();
       if (take('(')) {
         evaluating = execute;
-        function(identifier);
+        function(identifier, qualified);
         evaluating = false;
         expect(';', "Esperado ';' apos a chamada.");
         emit(ByteOp::drop);
         return;
       }
-      const int index = variable(identifier);
+      const int index = qualified ? -1 : variable(identifier);
       if (index < 0) {
         fail("Variavel ou funcao desconhecida.");
         return;
       }
+      if (variables[index].immutable) {
+        fail("Variavel const nao pode ser alterada.");
+        return;
+      }
       expect('=', "Esperado '=' na atribuicao.");
-      const int value = evaluate(execute);
+      int value = evaluate(execute);
+      if (variables[index].boolean) {
+        value = boolean_value(value);
+      }
       expect(';', "Esperado ';' apos a atribuicao.");
       if (compiler) {
         compiler->emit(ByteOp::store, index);
@@ -605,7 +798,7 @@ class CProgram {
         return;
       }
       const CLibrary::Text header{start, static_cast<unsigned int>(cursor++ - start)};
-      bool supported = false;
+      bool supported = cpp && CppLibrary::supports(header);
       for (const auto& library_header : CLibrary::headers) {
         if (CLibrary::matches(library_header.name, header)) {
           supported = true;
@@ -613,7 +806,7 @@ class CProgram {
         }
       }
       if (!supported) {
-        fail("Cabecalho indisponivel. Consulte clib.");
+        fail(cpp ? "Cabecalho indisponivel. Consulte cpplib." : "Cabecalho indisponivel. Consulte clib.");
         return;
       }
     }
@@ -624,8 +817,16 @@ class CProgram {
     word("void");
     expect(')', "Esperado ')' em main.");
     expect('{', "Esperado '{' em main.");
-    while (!error && (word("int") || word("int32_t"))) {
-      declaration(execute);
+    while (!error) {
+      const bool immutable = cpp && word("const");
+      const bool boolean = cpp && word("bool");
+      if (!boolean && !word("int") && !word("int32_t") && !std_word("int32_t")) {
+        if (immutable) {
+          fail("Tipo esperado apos const.");
+        }
+        break;
+      }
+      declaration(execute, immutable, boolean);
     }
     while (!error && !take('}')) {
       statement(execute && !returned);
@@ -643,7 +844,7 @@ class CProgram {
         ++line;
       }
     }
-    terminal.printf("\nC, linha ");
+    terminal.printf(cpp ? "\nC++, linha " : "\nC, linha ");
     print_number(terminal, line);
     terminal.printf(": ");
     terminal.printf(error);
@@ -651,7 +852,7 @@ class CProgram {
   }
 
 public:
-  explicit CProgram(GJTecOS& terminal) : terminal(terminal) {}
+  explicit CProgram(GJTecOS& terminal, bool cpp = false) : terminal(terminal), cpp(cpp) {}
 
   void run(const char* source) {
     parse(source, false);
