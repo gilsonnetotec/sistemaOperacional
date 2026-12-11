@@ -1,4 +1,5 @@
 #include "text_editor.hpp"
+#include "assembly.hpp"
 
 namespace {
 
@@ -32,7 +33,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example };
 
 struct Command {
   const char* name;
@@ -56,11 +57,14 @@ constexpr Command commands[] = {
   {"escrever", Action::write, "escrever <nome> <texto>", "Cria ou sobrescreve um arquivo", 2},
   {"editar", Action::edit, "editar <nome>", "Abre ou cria um texto de ate 1023 caracteres", 1},
   {"rm", Action::rm, "rm <nome>", "Remove um arquivo do diretorio atual", 1},
+  {"asm", Action::assembly, "asm <nome>", "Executa um fonte Assembly", 1},
+  {"asmlib", Action::assembly_library, "asmlib", "Mostra instrucoes e rotinas Assembly", 0},
+  {"asmexemplo", Action::assembly_example, "asmexemplo <contagem|letras> <nome>", "Salva um exemplo", 2},
 };
 
 void show_help(GJTecOS& terminal) {
   terminal.printf("GJ-TEC-OS | x86 (32 bits)\n");
-  terminal.printf("Sistema experimental com console e diretorios.\n\n");
+  terminal.printf("Sistema experimental com console, arquivos e Assembly.\n");
   terminal.printf("COMANDOS\n");
   for (const Command& command : commands) {
     terminal.printf(command.syntax);
@@ -68,8 +72,8 @@ void show_help(GJTecOS& terminal) {
     terminal.printf(command.description);
     terminal.printf("\n");
   }
-  terminal.printf("\nExemplo: editar notas.txt\n");
-  terminal.printf("editar, touch, escrever e rm exigem o disco GJ-TEC-OS conectado.\n");
+  terminal.printf("Exemplos: editar notas.txt | asmexemplo contagem contagem.asm\n");
+  terminal.printf("Arquivos e programas Assembly exigem o disco conectado.\n");
   terminal.printf("Digite 007 para exibir um numero.\n");
   terminal.printf("Console: Enter envia | Backspace apaga | Esc reinicia\n");
   terminal.printf("Editor: Setas movem | Ctrl+S salva | Ctrl+Q ou Esc sai\n");
@@ -102,6 +106,32 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
     case Action::mkdir: terminal.printf(fs.make_directory(name)); break;
     case Action::read: fs.read(terminal, name); break;
     case Action::edit: TextEditor(terminal, fs).run(name); break;
+    case Action::assembly_library: AssemblyProgram::show_library(terminal); break;
+    case Action::assembly: {
+      char source[FileSystem::text_capacity];
+      const char* error = fs.read_program(name, source);
+      if (*error != '\0') {
+        terminal.printf(error);
+      } else {
+        AssemblyProgram(terminal).run(source);
+      }
+      break;
+    }
+    case Action::assembly_example: {
+      const char* program = AssemblyProgram::example(name);
+      if (!program) {
+        terminal.printf("Exemplos disponiveis: contagem e letras.\n");
+        break;
+      }
+      const char* error = fs.save_example(text, program);
+      if (*error != '\0') {
+        terminal.printf(error);
+      } else {
+        terminal.printf("Exemplo salvo em ");
+        fs.print_file_path(terminal, text);
+      }
+      break;
+    }
     case Action::rm: {
       const char* error = fs.remove_file(name);
       terminal.printf(*error == '\0' ? "Arquivo removido.\n" : error);

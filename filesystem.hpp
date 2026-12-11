@@ -340,6 +340,28 @@ public:
     return "";
   }
 
+  const char* read_program(const char* name, char (&text)[text_capacity]) const {
+    const int index = find(name);
+    if (index < 0 || entries[index].directory) {
+      return "Arquivo inexistente.\n";
+    }
+    copy(text, text_capacity, entries[index].text);
+    return "";
+  }
+
+  const char* save_example(const char* name, const char* text) {
+    if (!persistent) {
+      return "Disco indisponivel. Inicie com ./iniciar.sh.\n";
+    }
+    if (!valid_name(name)) {
+      return "Nome invalido.\n";
+    }
+    if (find(name) >= 0) {
+      return "Ja existe uma entrada com esse nome.\n";
+    }
+    return add(name, false, text);
+  }
+
   const char* write(const char* name, const char* text) {
     if (!persistent) {
       return "Disco indisponivel. Nenhum arquivo foi salvo.\n";
