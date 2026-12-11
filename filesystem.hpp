@@ -329,6 +329,46 @@ public:
     return entries[index].directory ? "O nome pertence a um diretorio.\n" : "";
   }
 
+  const char* remove_file(const char* name) {
+    if (!persistent) {
+      return "Disco indisponivel. Nenhum arquivo foi removido.\n";
+    }
+    const int index = find(name);
+    if (index < 0) {
+      return "Arquivo inexistente.\n";
+    }
+    if (entries[index].directory) {
+      return "rm aceita apenas arquivos.\n";
+    }
+
+    const Entry removed = entries[index];
+    --count;
+    // Entries refer to parent directories by index in the compact table.
+    for (unsigned int i = index; i < count; ++i) {
+      entries[i] = entries[i + 1];
+      if (entries[i].parent > index) {
+        --entries[i].parent;
+      }
+    }
+    entries[count] = Entry{};
+
+    if (!save()) {
+      for (unsigned int i = count; i > static_cast<unsigned int>(index); --i) {
+        entries[i] = entries[i - 1];
+        if (entries[i].parent >= index) {
+          ++entries[i].parent;
+        }
+      }
+      entries[index] = removed;
+      ++count;
+      return "Falha ao salvar no disco.\n";
+    }
+    if (current > index) {
+      --current;
+    }
+    return "";
+  }
+
   void read(GJTecOS& terminal, const char* name) const {
     const int index = find(name);
     if (index < 0 || entries[index].directory) {
