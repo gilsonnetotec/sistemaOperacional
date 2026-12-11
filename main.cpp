@@ -38,7 +38,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime, graphics_example };
 
 struct Command {
   const char* name;
@@ -82,6 +82,7 @@ constexpr Command commands[] = {
   {"cpplib", Action::cpp_library, "cpplib [cabecalho]", "Lista bibliotecas C++", 1, true},
   {"cppexemplo", Action::cpp_example, "cppexemplo <nome>", "Salva exemplo C++", 1},
   {"runtime", Action::runtime, "runtime", "Testa o heap e as excecoes nativas", 0},
+  {"gfxdemo", Action::graphics_example, "gfxdemo <c|cpp|asm> <nome>", "Salva demo grafica", 2},
 };
 
 unsigned int text_length(const char* text) {
@@ -223,9 +224,16 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
     }
     case Action::assembly_example:
     case Action::c_example:
-    case Action::cpp_example: {
+    case Action::cpp_example:
+    case Action::graphics_example: {
       const char* program = nullptr;
-      if (command.action == Action::cpp_example) {
+      if (command.action == Action::graphics_example) {
+        program = Graphics::example(name);
+        if (!program) {
+          terminal.printf("Exemplos graficos disponiveis: c, cpp e asm.\n");
+          break;
+        }
+      } else if (command.action == Action::cpp_example) {
         program = CppLibrary::example();
         text = name;
       } else if (command.action == Action::assembly_example) {

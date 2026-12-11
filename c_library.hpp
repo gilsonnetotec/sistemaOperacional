@@ -2,10 +2,11 @@
 
 #include "program_memory.hpp"
 #include "filesystem.hpp"
+#include "graphics.hpp"
 
 class CLibrary {
 public:
-  enum class Header { stdio, stdlib, string, ctype, limits, stdint, stdbool, assert, gjmath, gjmem, gjfs, gjbits, gjtext };
+  enum class Header { stdio, stdlib, string, ctype, limits, stdint, stdbool, assert, gjmath, gjmem, gjfs, gjbits, gjtext, gjgfx, gj3d };
   struct Text {
     const char* data = nullptr;
     unsigned int size = 0;
@@ -31,7 +32,12 @@ public:
     file_exists_fn, dir_exists_fn, file_size_fn, file_byte_fn, file_write_fn, file_append_fn,
     file_remove_fn, dir_make_fn, file_print_fn, bit_count_fn, bit_width_fn, bit_single_fn,
     bit_leading_fn, bit_trailing_fn, bit_rotl_fn, bit_rotr_fn, text_find_fn, text_crc32_fn,
-    text_parse_fn, text_print_fn, lcm_fn
+    text_parse_fn, text_print_fn, lcm_fn,
+    gfx_begin_fn, gfx_end_fn, gfx_width_fn, gfx_height_fn, gfx_rgb_fn,
+    gfx_color_fn, gfx_clear_fn, gfx_pixel_fn, gfx_getpixel_fn,
+    gfx_move_fn, gfx_line_fn, gfx_rect_fn, gfx_circle_fn, gfx_present_fn, gfx_wait_fn, gfx_key_fn,
+    v3_fn, v3_free_fn, v3_get_fn, v3_add_fn, v3_sub_fn, v3_dot_fn, v3_cross_fn, v3_ry_fn, v3_len_fn,
+    gfx_camera_fn, gfx_focal_fn, gfx_triangle_fn, gfx_wire_fn
   };
   static constexpr Function functions[] = {
     {"putchar", Header::stdio, 1, 0, "putchar(c) - escreve um caractere"},
@@ -91,9 +97,38 @@ public:
     {"text_parse", Header::gjtext, 2, 1, "text_parse(texto, base) - converte bases de 2 a 36"},
     {"text_print", Header::gjtext, 1, 1, "text_print(texto) - exibe sem pular linha"},
     {"ilcm", Header::gjmath, 2, 0, "ilcm(a, b) - minimo multiplo comum"},
+    {"gfx_begin", Header::gjgfx, 0, 0, "gfx_begin() - abre o modo grafico de 320x240"},
+    {"gfx_end", Header::gjgfx, 0, 0, "gfx_end() - retorna ao console"},
+    {"gfx_width", Header::gjgfx, 0, 0, "gfx_width() - largura da tela"},
+    {"gfx_height", Header::gjgfx, 0, 0, "gfx_height() - altura da tela"},
+    {"gfx_rgb", Header::gjgfx, 3, 0, "gfx_rgb(r, g, b) - cor com componentes de 0 a 255"},
+    {"gfx_color", Header::gjgfx, 1, 0, "gfx_color(cor) - seleciona a cor do desenho"},
+    {"gfx_clear", Header::gjgfx, 1, 0, "gfx_clear(cor) - limpa a imagem e a profundidade"},
+    {"gfx_pixel", Header::gjgfx, 2, 0, "gfx_pixel(x, y) - desenha um pixel"},
+    {"gfx_getpixel", Header::gjgfx, 2, 0, "gfx_getpixel(x, y) - le a cor do buffer"},
+    {"gfx_move", Header::gjgfx, 2, 0, "gfx_move(x, y) - posiciona o cursor grafico"},
+    {"gfx_line", Header::gjgfx, 2, 0, "gfx_line(x, y) - desenha e move o cursor grafico"},
+    {"gfx_rect", Header::gjgfx, 2, 0, "gfx_rect(largura, altura) - retangulo preenchido"},
+    {"gfx_circle", Header::gjgfx, 1, 0, "gfx_circle(raio) - circunferencia centrada no cursor"},
+    {"gfx_present", Header::gjgfx, 0, 0, "gfx_present() - apresenta a imagem na tela"},
+    {"gfx_wait", Header::gjgfx, 0, 0, "gfx_wait() - aguarda Esc"},
+    {"gfx_key", Header::gjgfx, 0, 0, "gfx_key() - aguarda uma tecla e retorna seu codigo"},
+    {"v3", Header::gj3d, 3, 0, "v3(x, y, z) - cria um vetor 3D e retorna seu ID"},
+    {"v3_free", Header::gj3d, 1, 0, "v3_free(id) - libera o vetor"},
+    {"v3_get", Header::gj3d, 2, 0, "v3_get(id, eixo) - le x, y ou z (0, 1, 2)"},
+    {"v3_add", Header::gj3d, 2, 0, "v3_add(a, b) - soma e cria um vetor"},
+    {"v3_sub", Header::gj3d, 2, 0, "v3_sub(a, b) - subtrai e cria um vetor"},
+    {"v3_dot", Header::gj3d, 2, 0, "v3_dot(a, b) - produto escalar"},
+    {"v3_cross", Header::gj3d, 2, 0, "v3_cross(a, b) - produto vetorial"},
+    {"v3_ry", Header::gj3d, 2, 0, "v3_ry(id, graus) - cria vetor rotacionado no eixo Y"},
+    {"v3_len", Header::gj3d, 1, 0, "v3_len(id) - comprimento inteiro do vetor"},
+    {"gfx_camera", Header::gj3d, 3, 0, "gfx_camera(x, y, z) - posiciona a camera"},
+    {"gfx_focal", Header::gj3d, 1, 0, "gfx_focal(pixels) - ajusta a perspectiva"},
+    {"gfx_triangle", Header::gj3d, 3, 0, "gfx_triangle(a, b, c) - triangulo 3D com profundidade"},
+    {"gfx_wire", Header::gj3d, 3, 0, "gfx_wire(a, b, c) - contorno de triangulo 3D"},
   };
   static constexpr unsigned int function_count = sizeof(functions) / sizeof(functions[0]);
-  static_assert(function_count == lcm_fn + 1);
+  static_assert(function_count == gfx_wire_fn + 1);
 
   struct NamedHeader {
     const char* name;
@@ -104,7 +139,7 @@ public:
     {"ctype.h", Header::ctype}, {"limits.h", Header::limits}, {"stdint.h", Header::stdint},
     {"stdbool.h", Header::stdbool}, {"assert.h", Header::assert}, {"gjmath.h", Header::gjmath},
     {"gjmem.h", Header::gjmem}, {"gjfs.h", Header::gjfs}, {"gjbits.h", Header::gjbits},
-    {"gjtext.h", Header::gjtext},
+    {"gjtext.h", Header::gjtext}, {"gjgfx.h", Header::gjgfx}, {"gj3d.h", Header::gj3d},
   };
 
   struct Constant {
@@ -125,6 +160,7 @@ public:
 private:
   uint32_t random_state = 1;
   ProgramMemory memory;
+  Graphics graphics;
   FileSystem* filesystem;
 
   struct Reader {
@@ -354,8 +390,59 @@ private:
     return "";
   }
 
+  const char* graphics_call(GJTecOS& terminal, unsigned int id, const Value* args, uint32_t& result) {
+    const auto& function = functions[id];
+    const int a = function.count > 0 ? static_cast<int>(args[0].number) : 0;
+    const int b = function.count > 1 ? static_cast<int>(args[1].number) : 0;
+    const int c = function.count > 2 ? static_cast<int>(args[2].number) : 0;
+    switch (id) {
+      case gfx_begin_fn: return graphics.begin();
+      case gfx_end_fn: graphics.end(); return "";
+      case gfx_width_fn: result = Graphics::width; return "";
+      case gfx_height_fn: result = Graphics::height; return "";
+      case gfx_rgb_fn:
+        if ((args[0].number | args[1].number | args[2].number) > 255) {
+          return "Componentes RGB devem estar entre 0 e 255.";
+        }
+        result = (args[0].number << 16) | (args[1].number << 8) | args[2].number;
+        return "";
+      case v3_fn: return graphics.vector({a, b, c}, result);
+      case v3_free_fn: return graphics.release_vector(a);
+      case v3_get_fn: return graphics.vector_component(a, b, result);
+      case v3_add_fn: case v3_sub_fn: return graphics.combine_vectors(a, b, id == v3_sub_fn, result);
+      case v3_dot_fn: return graphics.dot(a, b, result);
+      case v3_cross_fn: return graphics.cross(a, b, result);
+      case v3_ry_fn: return graphics.rotate_y(a, b, result);
+      case v3_len_fn: return graphics.vector_length(a, result);
+    }
+    if (!graphics.active()) {
+      return "Inicie o modo grafico com gfx_begin.";
+    }
+    switch (id) {
+      case gfx_color_fn: graphics.set_color(a); return "";
+      case gfx_clear_fn: graphics.clear(a); return "";
+      case gfx_pixel_fn: return graphics.pixel(a, b);
+      case gfx_getpixel_fn: return graphics.get_pixel(a, b, result);
+      case gfx_move_fn: return graphics.move(a, b);
+      case gfx_line_fn: return graphics.line(a, b);
+      case gfx_rect_fn: return graphics.rectangle(a, b);
+      case gfx_circle_fn: return graphics.circle(a);
+      case gfx_present_fn: graphics.present(); return "";
+      case gfx_wait_fn:
+        while (terminal.read_key(false) != GJTecOS::Escape) {}
+        return "";
+      case gfx_key_fn: result = terminal.read_key(true); return "";
+      case gfx_camera_fn: return graphics.set_camera(a, b, c);
+      case gfx_focal_fn: return graphics.set_focal(a);
+      case gfx_triangle_fn: case gfx_wire_fn: return graphics.triangle(a, b, c, id == gfx_wire_fn);
+    }
+    return "Rotina grafica desconhecida.";
+  }
+
 public:
   explicit CLibrary(FileSystem* filesystem = nullptr) : filesystem(filesystem) {}
+
+  void close_graphics() { graphics.end(); }
 
   static bool matches(const char* name, Text text) {
     unsigned int i = 0;
@@ -370,6 +457,7 @@ public:
   void reset() {
     random_state = 1;
     memory.reset();
+    graphics.reset();
   }
 
   const char* call(GJTecOS& terminal, unsigned int id, const Value* args, uint32_t& result) {
@@ -378,11 +466,14 @@ public:
         return "Tipo de argumento invalido.";
       }
     }
+    result = 0;
+    if (id >= gfx_begin_fn) {
+      return graphics_call(terminal, id, args, result);
+    }
     const int a = functions[id].count > 0 ? static_cast<int>(args[0].number) : 0;
     const int b = functions[id].count > 1 ? static_cast<int>(args[1].number) : 0;
     const bool alpha = lower(a) || upper(a);
     const bool graphical = a >= '!' && a <= '~';
-    result = 0;
 
     switch (id) {
       case putchar_fn: {

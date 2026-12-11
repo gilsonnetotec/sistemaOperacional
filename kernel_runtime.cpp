@@ -6,7 +6,7 @@ namespace {
 using Size = __SIZE_TYPE__;
 using Address = __UINTPTR_TYPE__;
 
-constexpr Size heap_size = 512 * 1024;
+constexpr Size heap_size = 704 * 1024;
 constexpr Size alignment = 16;
 
 struct alignas(alignment) Block {

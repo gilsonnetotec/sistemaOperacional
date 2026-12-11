@@ -1,5 +1,6 @@
 #include "cpu_faults.hpp"
 #include "kernel.hpp"
+#include "graphics.hpp"
 
 extern "C" void (*const cpu_fault_stubs[32])();
 
@@ -69,6 +70,7 @@ void install_cpu_fault_handlers() {
 }
 
 extern "C" [[noreturn]] void cpu_fault(uint64_t vector, uint64_t error, uint64_t rip, uint64_t address) {
+  Graphics::restore_text_on_fault();
   GJTecOS terminal;
   terminal.printf("GJ-TEC-OS: falha da CPU\nVetor: ");
   print_hex(terminal, vector);

@@ -367,6 +367,7 @@ class AssemblyProgram {
             uint32_t result = 0;
             const char* error = library.call(terminal, instruction.library, args, result);
             if (*error != '\0') {
+              library.close_graphics();
               report_error(instruction.line, error);
               return;
             }
@@ -387,6 +388,7 @@ class AssemblyProgram {
               uint32_t result = 0;
               const char* error = library.call(terminal, memory_function(service), args, result);
               if (*error != '\0') {
+                library.close_graphics();
                 report_error(instruction.line, error);
                 return;
               }
@@ -576,7 +578,7 @@ public:
     terminal.printf("Compile com as contagem.asm contagem.gje. Use exec contagem.gje.\n");
     terminal.printf("call nome usa posicoes numericas em eax, ebx, ecx; retorna em eax.\n");
     terminal.printf("Textos: call file_write, \"saida.txt\", \"Ola\".\n");
-    terminal.printf("Catalogos: asmlib gjfs.h, gjbits.h, gjtext.h ou gjmem.h.\n");
+    terminal.printf("Catalogos: asmlib gjgfx.h, gj3d.h, gjfs.h, gjbits.h ou gjmem.h.\n");
     terminal.printf("Os demais cabecalhos de clib tambem podem ser consultados.\n");
   }
 

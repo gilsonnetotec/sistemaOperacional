@@ -26,6 +26,8 @@ class CppLibrary {
     {"bit", "popcount, bit_width, has_single_bit, countl_zero, countr_zero, rotl e rotr", "gjbits.h"},
     {"gjfs.h", "Arquivos e pastas no disco do sistema", "gjfs.h"},
     {"gjtext.h", "Busca, CRC-32 e conversao de bases", "gjtext.h"},
+    {"gjgfx.h", "Pixels, formas 2D e apresentacao de quadros", "gjgfx.h"},
+    {"gj3d.h", "Vetores, camera, perspectiva e triangulos 3D", "gj3d.h"},
     {"gjmem.h", "Vetores de inteiros dinamicos com indices verificados", "gjmem.h"},
   };
 

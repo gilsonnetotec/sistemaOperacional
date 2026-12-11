@@ -959,6 +959,7 @@ public:
     if (!error) {
       parse(source, true);
     }
+    library.close_graphics();
     if (error) {
       report(source);
     } else if (pending_exception) {

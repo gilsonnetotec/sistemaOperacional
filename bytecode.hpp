@@ -255,6 +255,7 @@ public:
       const auto op = instruction.op;
       const auto value = instruction.operand;
       if (op == ByteOp::stop) {
+        library.close_graphics();
         terminal.put_char('\n');
         return "";
       }
@@ -290,6 +291,7 @@ public:
         uint32_t result = 0;
         const char* error = library.call(terminal, value, stack + depth, result);
         if (*error != '\0') {
+          library.close_graphics();
           terminal.printf("\n");
           terminal.printf(error);
           return "\n";
