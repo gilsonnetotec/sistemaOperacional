@@ -1,6 +1,6 @@
 #pragma once
 
-#include "kernel.hpp"
+#include "ata_disk.hpp"
 
 class FileSystem {
   static constexpr unsigned int max_entries = 32;
@@ -9,7 +9,7 @@ class FileSystem {
 
   struct Entry {
     int parent;
-    bool directory;
+    uint32_t directory;
     char name[name_capacity];
     char text[text_capacity];
   };
@@ -17,6 +17,139 @@ class FileSystem {
   Entry entries[max_entries]{};
   unsigned int count = 0;
   int current = 0;
+
+  // Keep two snapshots so an interrupted write leaves the previous tree intact.
+  static constexpr unsigned int snapshot_sectors = 7;
+  static constexpr uint32_t snapshot_version = 1;
+  struct Snapshot {
+    uint32_t version;
+    uint32_t generation;
+    uint32_t entry_count;
+    uint32_t checksum;
+    Entry tree[max_entries];
+    uint8_t padding[snapshot_sectors * AtaDisk::sector_size - 16 - sizeof(tree)];
+  };
+  static_assert(sizeof(Entry) == 96);
+  static_assert(sizeof(Snapshot) == snapshot_sectors * AtaDisk::sector_size);
+
+  Snapshot snapshot{};
+  uint32_t generation = 0;
+  int active_slot = -1;
+  bool persistent = false;
+
+  static uint32_t slot_start(int slot) {
+    return 1 + slot * snapshot_sectors;
+  }
+
+  static uint32_t checksum(const Snapshot& data) {
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&data);
+    uint32_t hash = 2166136261u;
+    for (unsigned int i = 0; i < sizeof(data); ++i) {
+      if (i < 12 || i >= 16) {
+        hash = (hash ^ bytes[i]) * 16777619u;
+      }
+    }
+    return hash;
+  }
+
+  static bool terminated(const char* value, unsigned int capacity) {
+    for (unsigned int i = 0; i < capacity; ++i) {
+      if (value[i] == '\0') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool valid_snapshot() const {
+    if (snapshot.version != snapshot_version || snapshot.entry_count < 3 ||
+        snapshot.entry_count > max_entries || snapshot.checksum != checksum(snapshot)) {
+      return false;
+    }
+    for (unsigned int i = 0; i < snapshot.entry_count; ++i) {
+      const Entry& entry = snapshot.tree[i];
+      if (!terminated(entry.name, name_capacity) || !valid_name(entry.name) ||
+          !terminated(entry.text, text_capacity) || entry.directory > 1) {
+        return false;
+      }
+      if (i == 0) {
+        if (entry.parent != -1 || !entry.directory) {
+          return false;
+        }
+      } else if (entry.parent < 0 || entry.parent >= static_cast<int>(i) ||
+                 !snapshot.tree[entry.parent].directory) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool load_disk() {
+    uint8_t sector[AtaDisk::sector_size];
+    constexpr char signature[] = "GJTECFS1";
+    if (!AtaDisk::read(0, sector)) {
+      return false;
+    }
+    for (unsigned int i = 0; i < sizeof(signature); ++i) {
+      if (sector[i] != static_cast<uint8_t>(signature[i])) {
+        return false;
+      }
+    }
+
+    bool blank = true;
+    for (int slot = 0; slot < 2; ++slot) {
+      auto* bytes = reinterpret_cast<uint8_t*>(&snapshot);
+      if (!AtaDisk::read(slot_start(slot), bytes)) {
+        blank = false;
+        continue;
+      }
+      if (snapshot.version == 0 && snapshot.generation == 0 &&
+          snapshot.entry_count == 0 && snapshot.checksum == 0) {
+        continue;
+      }
+      blank = false;
+      bool readable = true;
+      for (unsigned int i = 1; i < snapshot_sectors && readable; ++i) {
+        readable = AtaDisk::read(slot_start(slot) + i, bytes + i * AtaDisk::sector_size);
+      }
+      if (readable && valid_snapshot() &&
+          (active_slot < 0 || (snapshot.generation != generation && snapshot.generation - generation < 0x80000000u))) {
+        active_slot = slot;
+        generation = snapshot.generation;
+        count = snapshot.entry_count;
+        for (unsigned int i = 0; i < count; ++i) {
+          entries[i] = snapshot.tree[i];
+        }
+      }
+    }
+    return blank || active_slot >= 0;
+  }
+
+  bool save() {
+    if (!persistent) {
+      return true;
+    }
+    const int slot = active_slot == 0 ? 1 : 0;
+    snapshot.version = snapshot_version;
+    snapshot.generation = generation + 1;
+    snapshot.entry_count = count;
+    for (unsigned int i = 0; i < max_entries; ++i) {
+      snapshot.tree[i] = entries[i];
+    }
+    snapshot.checksum = checksum(snapshot);
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&snapshot);
+    for (unsigned int i = 1; i < snapshot_sectors; ++i) {
+      if (!AtaDisk::write(slot_start(slot) + i, bytes + i * AtaDisk::sector_size)) {
+        return false;
+      }
+    }
+    if (!AtaDisk::flush() || !AtaDisk::write(slot_start(slot), bytes) || !AtaDisk::flush()) {
+      return false;
+    }
+    active_slot = slot;
+    generation = snapshot.generation;
+    return true;
+  }
 
   static bool copy(char* destination, unsigned int capacity, const char* source) {
     unsigned int length = 0;
@@ -69,6 +202,10 @@ class FileSystem {
     entry.parent = current;
     entry.directory = directory;
     ++count;
+    if (!save()) {
+      --count;
+      return "Falha ao salvar no disco.\n";
+    }
     return "";
   }
 
@@ -90,10 +227,22 @@ public:
     entries[0].parent = -1;
     add("arquivos", true, "");
     add("programas", true, "");
+    persistent = load_disk();
+  }
+
+  bool has_disk() const {
+    return persistent;
   }
 
   void pwd(GJTecOS& terminal) const {
     print_path(terminal, current);
+    terminal.printf("\n");
+  }
+
+  void print_file_path(GJTecOS& terminal, const char* name) const {
+    print_path(terminal, current);
+    terminal.printf("/");
+    terminal.printf(name);
     terminal.printf("\n");
   }
 
@@ -141,6 +290,9 @@ public:
   }
 
   const char* write(const char* name, const char* text) {
+    if (!persistent) {
+      return "Disco indisponivel. Nenhum arquivo foi salvo.\n";
+    }
     if (!valid_name(name)) {
       return "Nome invalido.\n";
     }
@@ -151,7 +303,30 @@ public:
     if (entries[index].directory) {
       return "O nome pertence a um diretorio.\n";
     }
-    return copy(entries[index].text, text_capacity, text) ? "" : "Texto longo demais.\n";
+    char previous[text_capacity];
+    copy(previous, text_capacity, entries[index].text);
+    if (!copy(entries[index].text, text_capacity, text)) {
+      return "Texto longo demais.\n";
+    }
+    if (!save()) {
+      copy(entries[index].text, text_capacity, previous);
+      return "Falha ao salvar no disco.\n";
+    }
+    return "";
+  }
+
+  const char* touch(const char* name) {
+    if (!persistent) {
+      return "Disco indisponivel. Nenhum arquivo foi salvo.\n";
+    }
+    if (!valid_name(name)) {
+      return "Nome invalido.\n";
+    }
+    const int index = find(name);
+    if (index < 0) {
+      return add(name, false, "");
+    }
+    return entries[index].directory ? "O nome pertence a um diretorio.\n" : "";
   }
 
   void read(GJTecOS& terminal, const char* name) const {

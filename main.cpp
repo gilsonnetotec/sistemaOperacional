@@ -32,7 +32,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch };
 
 struct Command {
   const char* name;
@@ -52,12 +52,13 @@ constexpr Command commands[] = {
   {"cd", Action::cd, "cd <nome|..|/>", "Entra em uma pasta, sobe ou volta a raiz", 1},
   {"mkdir", Action::mkdir, "mkdir <nome>", "Cria uma pasta no diretorio atual", 1},
   {"ler", Action::read, "ler <nome>", "Exibe o texto de um arquivo", 1},
+  {"touch", Action::touch, "touch <nome>", "Cria um arquivo vazio e preserva os existentes", 1},
   {"escrever", Action::write, "escrever <nome> <texto>", "Cria ou sobrescreve um arquivo", 2},
 };
 
 void show_help(GJTecOS& terminal) {
   terminal.printf("GJ-TEC-OS | x86 (32 bits)\n");
-  terminal.printf("Sistema experimental com console e diretorios em memoria.\n\n");
+  terminal.printf("Sistema experimental com console e diretorios.\n\n");
   terminal.printf("COMANDOS\n");
   for (const Command& command : commands) {
     terminal.printf(command.syntax);
@@ -66,6 +67,7 @@ void show_help(GJTecOS& terminal) {
     terminal.printf("\n");
   }
   terminal.printf("\nExemplo: escrever notas.txt ola mundo\n");
+  terminal.printf("touch e escrever exigem o disco GJ-TEC-OS conectado.\n");
   terminal.printf("Digite 007 para exibir um numero.\n");
   terminal.printf("Enter envia | Backspace apaga | Esc reinicia\n");
 }
@@ -96,7 +98,17 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
     case Action::cd: terminal.printf(fs.change_directory(name)); break;
     case Action::mkdir: terminal.printf(fs.make_directory(name)); break;
     case Action::read: fs.read(terminal, name); break;
-    case Action::write: terminal.printf(fs.write(name, text)); break;
+    case Action::touch:
+    case Action::write: {
+      const char* error = command.action == Action::touch ? fs.touch(name) : fs.write(name, text);
+      if (*error != '\0') {
+        terminal.printf(error);
+      } else {
+        terminal.printf(command.action == Action::touch ? "Arquivo disponivel em " : "Arquivo salvo em ");
+        fs.print_file_path(terminal, name);
+      }
+      break;
+    }
   }
 }
 
@@ -108,6 +120,8 @@ extern "C" void kmain(void*, unsigned int) {
   char line[64];
 
   terminal.printf("GJ OS SISTEMA\n");
+  terminal.printf(fs.has_disk() ? "Disco persistente conectado.\n"
+                                : "Disco indisponivel. Inicie com ./iniciar.sh para salvar arquivos.\n");
   terminal.printf("Digite ajuda para listar os comandos ou ESC para reiniciar.\n");
 
   for (;;) {

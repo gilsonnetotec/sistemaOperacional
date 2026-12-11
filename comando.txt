@@ -1,3 +1,7 @@
+# Inicialização com os arquivos persistentes
+./iniciar.sh
+
+# Inicialização de teste sem disco, conforme AGENTS.md
 qemu-system-x86_64 -kernel gj-tec-os.bin
 
 g++ -m32 -ffreestanding -O2 -Wall -Wextra -std=c++17 -c main.cpp -o main.o
