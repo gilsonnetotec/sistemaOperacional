@@ -1,5 +1,12 @@
 #include "kernel.hpp"
 
+extern "C" void* memset(void* destination, int value, __SIZE_TYPE__ count) {
+  void* cursor = destination;
+  asm volatile("cld; rep stosb" : "+D"(cursor), "+c"(count)
+               : "a"(static_cast<uint8_t>(value)) : "memory", "cc");
+  return destination;
+}
+
 GJTecOS::GJTecOS(){
   clear_screen();
 }
@@ -69,53 +76,115 @@ uint8_t GJTecOS::read_key_scancode(){
   return scancode;
 }
 
-void GJTecOS::read_line(char* line, unsigned int capacity){
-  if (capacity == 0) {
-    return;
-  }
+void GJTecOS::set_cursor(int x, int y){
+  cursor_x = x;
+  cursor_y = y;
+}
 
-  // Scancodes PS/2 (set 1), indexados a partir da tecla 1.
-  static constexpr char keys[] = "1234567890\0\0\0\0qwertyuiop\0\0\0\0"
-                                 "asdfghjkl\0\0\0\0\0zxcvbnm,./";
-  unsigned int length = 0;
+void GJTecOS::highlight_cursor(int x, int y){
+  auto* video = reinterpret_cast<volatile uint16_t*>(VGA_MEMORY);
+  const int cell = y * VGA_WIDTH + x;
+  video[cell] = (video[cell] & 0x00FF) | 0x7000;
+}
+
+int GJTecOS::read_key(bool editor){
+  // PS/2 set 1, using the US layout for printable characters.
+  static constexpr char keys[] = "1234567890-=\b\tqwertyuiop[]\n\0"
+                                 "asdfghjkl;'`\0\\zxcvbnm,./";
+  static constexpr char shifted[] = "!@#$%^&*()_+\b\tQWERTYUIOP{}\n\0"
+                                    "ASDFGHJKL:\"~\0|ZXCVBNM<>?";
+
   for (;;) {
     uint8_t code = read_key_scancode();
-    if (code == 0xE0) {
+    const bool extended = code == 0xE0;
+    if (extended) {
       code = read_key_scancode();
-      if (code != 0x1C) {
-        continue;
-      }
     } else if (code == 0xE1) {
-      // Pause envia cinco bytes adicionais.
       for (int i = 0; i < 5; ++i) {
         read_key_scancode();
       }
       continue;
     }
 
-    if (code == 0x01) {
+    const uint8_t scan = code & 0x7F;
+    unsigned int mask = 0;
+    if (scan == 0x1D) {
+      mask = extended ? 8 : 4;
+    } else if (!extended && (scan == 0x2A || scan == 0x36)) {
+      mask = scan == 0x2A ? 1 : 2;
+    }
+    if (mask != 0) {
+      if (code & 0x80) {
+        modifiers &= ~mask;
+      } else {
+        modifiers |= mask;
+      }
+      continue;
+    }
+    if (code & 0x80) {
+      continue;
+    }
+    if (extended) {
+      if (scan == 0x1C) {
+        return '\n';
+      }
+      if (editor) {
+        switch (scan) {
+          case 0x4B: return Left;
+          case 0x4D: return Right;
+          case 0x48: return Up;
+          case 0x50: return Down;
+          case 0x53: return Delete;
+        }
+      }
+      continue;
+    }
+    if (scan == 0x01) {
+      return Escape;
+    }
+    if (editor && (modifiers & 12)) {
+      if (scan == 0x1F) {
+        return Save;
+      }
+      if (scan == 0x10) {
+        return Quit;
+      }
+      continue;
+    }
+    if (scan == 0x39) {
+      return ' ';
+    }
+    if (scan >= 0x02 && scan - 0x02 < static_cast<int>(sizeof(keys) - 1)) {
+      const char key = (editor && (modifiers & 3) ? shifted : keys)[scan - 0x02];
+      if (key != '\0') {
+        return key;
+      }
+    }
+  }
+}
+
+void GJTecOS::read_line(char* line, unsigned int capacity){
+  if (capacity == 0) {
+    return;
+  }
+  unsigned int length = 0;
+  for (;;) {
+    const int key = read_key(false);
+    if (key == Escape) {
       printf("\nReiniciando o sistema...\n");
       reboot_system();
-    } else if (code == 0x1C) {
+    } else if (key == '\n') {
       line[length] = '\0';
       put_char('\n');
       return;
-    } else if (code == 0x0E) {
+    } else if (key == '\b') {
       if (length > 0) {
         --length;
         put_char('\b');
       }
-    } else if (length < capacity - 1) {
-      char key = '\0';
-      if (code >= 0x02 && code - 0x02 < static_cast<int>(sizeof(keys) - 1)) {
-        key = keys[code - 0x02];
-      } else if (code == 0x39) {
-        key = ' ';
-      }
-      if (key != '\0') {
-        line[length++] = key;
-        put_char(key);
-      }
+    } else if (key >= ' ' && key <= '~' && length < capacity - 1) {
+      line[length++] = key;
+      put_char(key);
     }
   }
 }

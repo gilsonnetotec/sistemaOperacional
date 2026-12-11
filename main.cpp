@@ -1,4 +1,4 @@
-#include "filesystem.hpp"
+#include "text_editor.hpp"
 
 namespace {
 
@@ -32,7 +32,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit };
 
 struct Command {
   const char* name;
@@ -54,6 +54,7 @@ constexpr Command commands[] = {
   {"ler", Action::read, "ler <nome>", "Exibe o texto de um arquivo", 1},
   {"touch", Action::touch, "touch <nome>", "Cria um arquivo vazio e preserva os existentes", 1},
   {"escrever", Action::write, "escrever <nome> <texto>", "Cria ou sobrescreve um arquivo", 2},
+  {"editar", Action::edit, "editar <nome>", "Abre ou cria um texto de ate 1023 caracteres", 1},
   {"rm", Action::rm, "rm <nome>", "Remove um arquivo do diretorio atual", 1},
 };
 
@@ -67,10 +68,11 @@ void show_help(GJTecOS& terminal) {
     terminal.printf(command.description);
     terminal.printf("\n");
   }
-  terminal.printf("\nExemplo: escrever notas.txt ola mundo\n");
-  terminal.printf("touch, escrever e rm exigem o disco GJ-TEC-OS conectado.\n");
+  terminal.printf("\nExemplo: editar notas.txt\n");
+  terminal.printf("editar, touch, escrever e rm exigem o disco GJ-TEC-OS conectado.\n");
   terminal.printf("Digite 007 para exibir um numero.\n");
-  terminal.printf("Enter envia | Backspace apaga | Esc reinicia\n");
+  terminal.printf("Console: Enter envia | Backspace apaga | Esc reinicia\n");
+  terminal.printf("Editor: Setas movem | Ctrl+S salva | Ctrl+Q ou Esc sai\n");
 }
 
 void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
@@ -99,6 +101,7 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
     case Action::cd: terminal.printf(fs.change_directory(name)); break;
     case Action::mkdir: terminal.printf(fs.make_directory(name)); break;
     case Action::read: fs.read(terminal, name); break;
+    case Action::edit: TextEditor(terminal, fs).run(name); break;
     case Action::rm: {
       const char* error = fs.remove_file(name);
       terminal.printf(*error == '\0' ? "Arquivo removido.\n" : error);

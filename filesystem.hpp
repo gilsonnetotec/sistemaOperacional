@@ -5,31 +5,42 @@
 class FileSystem {
   static constexpr unsigned int max_entries = 32;
   static constexpr unsigned int name_capacity = 24;
-  static constexpr unsigned int text_capacity = 64;
+public:
+  static constexpr unsigned int text_capacity = 1024;
 
-  struct Entry {
+private:
+  template<unsigned int Capacity>
+  struct DiskEntry {
     int parent;
     uint32_t directory;
     char name[name_capacity];
-    char text[text_capacity];
+    char text[Capacity];
   };
 
+  using Entry = DiskEntry<text_capacity>;
   Entry entries[max_entries]{};
   unsigned int count = 0;
   int current = 0;
 
   // Keep two snapshots so an interrupted write leaves the previous tree intact.
-  static constexpr unsigned int snapshot_sectors = 7;
-  static constexpr uint32_t snapshot_version = 1;
-  struct Snapshot {
+  static constexpr uint32_t snapshot_version = 2;
+  static constexpr unsigned int legacy_sectors = 7;
+  static constexpr unsigned int snapshot_sectors =
+      (16 + sizeof(entries) + AtaDisk::sector_size - 1) / AtaDisk::sector_size;
+
+  template<unsigned int Capacity, unsigned int Sectors>
+  struct DiskSnapshot {
     uint32_t version;
     uint32_t generation;
     uint32_t entry_count;
     uint32_t checksum;
-    Entry tree[max_entries];
-    uint8_t padding[snapshot_sectors * AtaDisk::sector_size - 16 - sizeof(tree)];
+    DiskEntry<Capacity> tree[max_entries];
+    uint8_t padding[Sectors * AtaDisk::sector_size - 16 - sizeof(tree)];
   };
-  static_assert(sizeof(Entry) == 96);
+
+  using Snapshot = DiskSnapshot<text_capacity, snapshot_sectors>;
+  using LegacySnapshot = DiskSnapshot<64, legacy_sectors>;
+  static_assert(sizeof(LegacySnapshot) == legacy_sectors * AtaDisk::sector_size);
   static_assert(sizeof(Snapshot) == snapshot_sectors * AtaDisk::sector_size);
 
   Snapshot snapshot{};
@@ -38,10 +49,11 @@ class FileSystem {
   bool persistent = false;
 
   static uint32_t slot_start(int slot) {
-    return 1 + slot * snapshot_sectors;
+    return 1 + 2 * legacy_sectors + slot * snapshot_sectors;
   }
 
-  static uint32_t checksum(const Snapshot& data) {
+  template<typename Image>
+  static uint32_t checksum(const Image& data) {
     const auto* bytes = reinterpret_cast<const uint8_t*>(&data);
     uint32_t hash = 2166136261u;
     for (unsigned int i = 0; i < sizeof(data); ++i) {
@@ -61,15 +73,16 @@ class FileSystem {
     return false;
   }
 
-  bool valid_snapshot() const {
-    if (snapshot.version != snapshot_version || snapshot.entry_count < 3 ||
+  template<typename Image>
+  static bool valid_snapshot(const Image& snapshot, uint32_t version) {
+    if (snapshot.version != version || snapshot.entry_count < 3 ||
         snapshot.entry_count > max_entries || snapshot.checksum != checksum(snapshot)) {
       return false;
     }
     for (unsigned int i = 0; i < snapshot.entry_count; ++i) {
-      const Entry& entry = snapshot.tree[i];
+      const auto& entry = snapshot.tree[i];
       if (!terminated(entry.name, name_capacity) || !valid_name(entry.name) ||
-          !terminated(entry.text, text_capacity) || entry.directory > 1) {
+          !terminated(entry.text, sizeof(entry.text)) || entry.directory > 1) {
         return false;
       }
       if (i == 0) {
@@ -98,31 +111,54 @@ class FileSystem {
 
     bool blank = true;
     for (int slot = 0; slot < 2; ++slot) {
-      auto* bytes = reinterpret_cast<uint8_t*>(&snapshot);
-      if (!AtaDisk::read(slot_start(slot), bytes)) {
-        blank = false;
-        continue;
-      }
-      if (snapshot.version == 0 && snapshot.generation == 0 &&
-          snapshot.entry_count == 0 && snapshot.checksum == 0) {
-        continue;
-      }
+      load_slot(snapshot, snapshot_version, slot_start(slot), slot, blank);
+    }
+    if (active_slot >= 0 || !blank) {
+      return active_slot >= 0;
+    }
+
+    // Import the old format in memory. Save future edits in separate sectors.
+    LegacySnapshot legacy;
+    for (int slot = 0; slot < 2; ++slot) {
+      load_slot(legacy, 1, 1 + slot * legacy_sectors, slot, blank);
+    }
+    const bool loaded = active_slot >= 0;
+    active_slot = -1;
+    return blank || loaded;
+  }
+
+  template<typename Image>
+  void load_slot(Image& data, uint32_t version, uint32_t start, int slot, bool& blank) {
+    auto* bytes = reinterpret_cast<uint8_t*>(&data);
+    if (!AtaDisk::read(start, bytes)) {
       blank = false;
-      bool readable = true;
-      for (unsigned int i = 1; i < snapshot_sectors && readable; ++i) {
-        readable = AtaDisk::read(slot_start(slot) + i, bytes + i * AtaDisk::sector_size);
-      }
-      if (readable && valid_snapshot() &&
-          (active_slot < 0 || (snapshot.generation != generation && snapshot.generation - generation < 0x80000000u))) {
-        active_slot = slot;
-        generation = snapshot.generation;
-        count = snapshot.entry_count;
-        for (unsigned int i = 0; i < count; ++i) {
-          entries[i] = snapshot.tree[i];
-        }
+      return;
+    }
+    if (data.version == 0 && data.generation == 0 &&
+        data.entry_count == 0 && data.checksum == 0) {
+      return;
+    }
+    blank = false;
+    for (unsigned int i = 1; i < sizeof(data) / AtaDisk::sector_size; ++i) {
+      if (!AtaDisk::read(start + i, bytes + i * AtaDisk::sector_size)) {
+        return;
       }
     }
-    return blank || active_slot >= 0;
+    const uint32_t distance = data.generation - generation;
+    if (!valid_snapshot(data, version) ||
+        (active_slot >= 0 && (distance == 0 || distance >= 0x80000000u))) {
+      return;
+    }
+
+    active_slot = slot;
+    generation = data.generation;
+    count = data.entry_count;
+    for (unsigned int i = 0; i < count; ++i) {
+      entries[i].parent = data.tree[i].parent;
+      entries[i].directory = data.tree[i].directory;
+      copy(entries[i].name, name_capacity, data.tree[i].name);
+      copy(entries[i].text, text_capacity, data.tree[i].text);
+    }
   }
 
   bool save() {
@@ -287,6 +323,21 @@ public:
       return "Ja existe uma entrada com esse nome.\n";
     }
     return add(name, true, "");
+  }
+
+  const char* open_text(const char* name, char (&text)[text_capacity]) const {
+    if (!persistent) {
+      return "Disco indisponivel. Inicie com ./iniciar.sh.\n";
+    }
+    if (!valid_name(name) || !terminated(name, name_capacity)) {
+      return "Nome invalido (maximo de 23 caracteres).\n";
+    }
+    const int index = find(name);
+    if (index >= 0 && entries[index].directory) {
+      return "O nome pertence a um diretorio.\n";
+    }
+    copy(text, text_capacity, index >= 0 ? entries[index].text : "");
+    return "";
   }
 
   const char* write(const char* name, const char* text) {
