@@ -4,8 +4,8 @@
 # Inicialização de teste sem disco, conforme AGENTS.md
 qemu-system-x86_64 -kernel gj-tec-os.bin
 
-g++ -m32 -ffreestanding -O2 -Wall -Wextra -std=c++17 -c main.cpp -o main.o
-g++ -m32 -ffreestanding -O2 -Wall -Wextra -std=c++17 -c kernel.cpp -o kernel.o
+g++ -m64 -ffreestanding -mno-red-zone -mgeneral-regs-only -fno-pie -O2 -Wall -Wextra -std=c++17 -c main.cpp -o main.o
+g++ -m64 -ffreestanding -mno-red-zone -mgeneral-regs-only -fno-pie -O2 -Wall -Wextra -std=c++17 -c kernel.cpp -o kernel.o
 grub-mkrescue -o gj-tec-os.iso iso/
 
 

@@ -140,7 +140,7 @@ GJ-TEC-OS> ajuda
 =====================================
              GJ-TEC-OS
 =====================================
-Arquitetura: x86 (32 bits)
+Arquitetura: x86-64
 Sistema operacional experimental
 
 COMANDOS DISPONIVEIS
@@ -214,11 +214,11 @@ Após concluir cada solicitação de implementação, correção, manutenção o
 1. Compilar os arquivos C++
 
 Execute, nesta ordem:
-g++ -m32 -ffreestanding -O2 -Wall -Wextra -std=c++17 -c main.cpp -o main.o
-g++ -m32 -ffreestanding -O2 -Wall -Wextra -std=c++17 -c kernel.cpp -o kernel.o
+g++ -m64 -ffreestanding -mno-red-zone -mgeneral-regs-only -fno-pie -O2 -Wall -Wextra -std=c++17 -c main.cpp -o main.o
+g++ -m64 -ffreestanding -mno-red-zone -mgeneral-regs-only -fno-pie -O2 -Wall -Wextra -std=c++17 -c kernel.cpp -o kernel.o
 2. Atualizar o binário do kernel
 
-Utilize a etapa de linkedição já existente no projeto, caso necessária, para gerar ou atualizar gj-tec-os.bin a partir dos objetos recém-compilados e dos demais objetos necessários. Verifique também se a estrutura iso/ contém a versão atualizada do kernel no local esperado pela configuração do GRUB.
+Execute make gj-tec-os.bin para linkar o kernel ELF64 e gerar a imagem com cabeçalho ELF32 usada pelos carregadores Multiboot. Verifique também se a estrutura iso/ contém a versão atualizada do kernel no local esperado pela configuração do GRUB.
 
 Não invente parâmetros de linkedição, scripts ou arquivos. Consulte o processo de build existente. Se não houver informações suficientes para atualizar o binário, informe o impedimento e não trate um binário antigo como resultado da compilação atual.
 3. Gerar a imagem ISO
@@ -236,7 +236,7 @@ Regras de execução e validação
     Execute a rotina mesmo quando a alteração de código for pequena.
     Respeite rigorosamente a ordem das etapas e verifique o código de saída dos comandos de compilação e geração da ISO.
     Em caso de falha, não prossiga com artefatos desatualizados. Analise o erro, corrija-o dentro do escopo autorizado e repita a rotina a partir da etapa necessária. Se não for possível corrigir, informe o bloqueio.
-    Preserve as flags de compilação, os nomes dos arquivos e a arquitetura de 32 bits utilizada na compilação (-m32).
+    Preserve as flags de compilação, os nomes dos arquivos e a arquitetura x86-64 do kernel (-m64). A entrada Multiboot começa em 32 bits e ativa o modo de 64 bits antes de chamar kmain.
     Não altere dependências, ferramentas, scripts de build ou configurações do sistema operacional sem autorização.
     Não instale pacotes nem execute comandos com sudo automaticamente.
     Não encerre sessões do QEMU que não tenham sido iniciadas pelo agente.

@@ -88,7 +88,7 @@ bool executable_name(const char* name) {
 }
 
 void show_help(GJTecOS& terminal) {
-  terminal.printf("GJ-TEC-OS | x86 (32 bits) | Console, arquivos, C e Assembly\n");
+  terminal.printf("GJ-TEC-OS | x86-64 | Console, arquivos, C e Assembly\n");
   unsigned int column = 0;
   for (const Command& command : commands) {
     const unsigned int width = text_length(command.syntax) + 3 + text_length(command.description);
@@ -237,6 +237,8 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
 }
 
 } // namespace
+
+static_assert(sizeof(void*) == 8, "O kernel requer compilacao em 64 bits.");
 
 extern "C" void kmain(void*, unsigned int) {
   GJTecOS terminal;

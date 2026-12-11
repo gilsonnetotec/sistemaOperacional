@@ -1,6 +1,6 @@
 ENTRY(loader)
-OUTPUT_FORMAT(elf32-i386)
-OUTPUT_ARCH(i386:i386)
+OUTPUT_FORMAT(elf64-x86-64)
+OUTPUT_ARCH(i386:x86-64)
 
 PHDRS
 {
@@ -16,18 +16,22 @@ SECTIONS
 
   .text :
   {
+    __text_start = .;
     KEEP(*(.multiboot))
+    *(.text.boot)
     *(.text*)
   } :text
 
   .rodata ALIGN(4096) :
   {
+    __rodata_start = .;
     *(.rodata*)
     *(.eh_frame*)
   } :rodata
 
   .data ALIGN(4096) :
   {
+    __data_start = .;
     start_ctors = .;
     KEEP(*(.init_array))
     KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
@@ -39,7 +43,10 @@ SECTIONS
   .bss :
   {
     *(.bss*)
+    *(COMMON)
   } :data
+
+  ASSERT(. <= 0x400000, "O kernel excede o mapa inicial de 4 MiB")
 
   /DISCARD/ :
   {

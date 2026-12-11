@@ -1,28 +1,31 @@
-TARGET=gj-tec-os.bin
-GNU=as
-CXX=g++
-DEBUG=-g
-OPT=-O1
-WARN=-Wall -Werror
-LD=ld
-CXXFLAGS = $(DEBUG) $(OPT) $(WARN)
-CXXFLAGS += -w -m32 -fno-use-cxa-atexit -nostdlib -fno-builtin -fno-rtti -fno-exceptions -fno-leading-underscore
-ASFLAGS = --32
-LDFLAGS = -melf_i386
+TARGET = gj-tec-os.bin
+KERNEL_ELF = gj-tec-os.elf
+AS = as
+CXX = g++
+LD = ld
+OBJCOPY = objcopy
+CXXFLAGS = -m64 -ffreestanding -mno-red-zone -mgeneral-regs-only -fno-pie -O2 -Wall -Wextra -std=c++17
+ASFLAGS = --64
+LDFLAGS = -melf_x86_64 -z max-page-size=0x1000
 
 objs = loader.o kernel.o main.o
 
-%.o: %.cpp
+$(TARGET): $(KERNEL_ELF)
+	$(OBJCOPY) -O elf32-i386 $< $@
+
+$(KERNEL_ELF): linker.ld $(objs)
+	$(LD) $(LDFLAGS) -T $< -o $@ $(objs)
+
+%.o: %.cpp Makefile
 	$(CXX) $(CXXFLAGS) -o $@ -c $<
 
-%.o: %.s
-	$(GNU) $(ASFLAGS) -o $@ $<
+%.o: %.s Makefile
+	$(AS) $(ASFLAGS) -o $@ $<
 
-$(TARGET): linker.ld $(objs)
-	$(LD) $(LDFLAGS) -T $< -o $@ $(objs)
+main.o kernel.o: $(wildcard *.hpp)
 
 install: $(TARGET)
 	sudo cp $< /boot/$(TARGET)
 
 clean:
-	@rm -rf *.o $(TARGET)
+	@rm -rf *.o $(TARGET) $(KERNEL_ELF)
