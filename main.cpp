@@ -34,7 +34,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable };
 
 struct Command {
   const char* name;
@@ -64,17 +64,45 @@ constexpr Command commands[] = {
   {"c", Action::c, "c <nome>", "Executa um fonte C", 1},
   {"clib", Action::c_library, "clib", "Mostra a sintaxe e as rotinas C", 0},
   {"cexemplo", Action::c_example, "cexemplo <ola|contagem> <nome>", "Salva um exemplo C", 2},
+  {"cc", Action::compile_c, "cc <fonte> <saida.gje>", "Compila um fonte C", 2},
+  {"as", Action::compile_asm, "as <fonte> <saida.gje>", "Compila um fonte Assembly", 2},
+  {"exec", Action::run_executable, "exec <arquivo.gje>", "Roda um executavel", 1},
 };
 
+unsigned int text_length(const char* text) {
+  unsigned int length = 0;
+  while (text[length] != '\0') {
+    ++length;
+  }
+  return length;
+}
+
+bool executable_name(const char* name) {
+  const unsigned int length = text_length(name);
+  return length > 4 && equals(name + length - 4, ".gje") &&
+         length <= 23;
+}
+
 void show_help(GJTecOS& terminal) {
-  terminal.printf("GJ-TEC-OS | x86 (32 bits)\n");
-  terminal.printf("Sistema experimental com console, arquivos, Assembly e C.\n");
+  terminal.printf("GJ-TEC-OS | x86 (32 bits) | Console, arquivos, C e Assembly\n");
+  unsigned int column = 0;
   for (const Command& command : commands) {
+    const unsigned int width = text_length(command.syntax) + 3 + text_length(command.description);
+    if (column != 0) {
+      if (column + 3 + width < 80) {
+        terminal.printf(" | ");
+        column += 3;
+      } else {
+        terminal.printf("\n");
+        column = 0;
+      }
+    }
     terminal.printf(command.syntax);
     terminal.printf(" - ");
     terminal.printf(command.description);
-    terminal.printf("\n");
+    column += width;
   }
+  terminal.printf("\n");
   terminal.printf("Digite 007 para exibir um numero. Exemplos em asmlib e clib.\n");
   terminal.printf("Console: Enter envia | Backspace apaga | Esc reinicia\n");
   terminal.printf("Editor: Setas movem | Ctrl+S salva | Ctrl+Q ou Esc sai\n");
@@ -110,15 +138,51 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
     case Action::assembly_library: AssemblyProgram::show_library(terminal); break;
     case Action::c_library: CProgram::show_library(terminal); break;
     case Action::c:
-    case Action::assembly: {
+    case Action::assembly:
+    case Action::run_executable: {
       char source[FileSystem::text_capacity];
       const char* error = fs.read_program(name, source);
       if (*error != '\0') {
         terminal.printf(error);
+      } else if (command.action == Action::run_executable) {
+        terminal.printf(Bytecode::execute(terminal, source));
       } else if (command.action == Action::c) {
         CProgram(terminal).run(source);
       } else {
         AssemblyProgram(terminal).run(source);
+      }
+      break;
+    }
+    case Action::compile_c:
+    case Action::compile_asm: {
+      if (!executable_name(text) || equals(name, text)) {
+        terminal.printf("Informe um nome de saida diferente do fonte com extensao .gje.\n");
+        break;
+      }
+      char source[FileSystem::text_capacity];
+      const char* error = fs.read_program(name, source);
+      if (*error != '\0') {
+        terminal.printf(error);
+        break;
+      }
+      char output[FileSystem::text_capacity];
+      Bytecode code(output, sizeof(output));
+      const bool compiled = command.action == Action::compile_c
+          ? CProgram(terminal).compile(source, code)
+          : AssemblyProgram(terminal).compile(source, code);
+      if (!compiled) {
+        break;
+      }
+      if (!code.good()) {
+        terminal.printf("Executavel excede o limite de 1023 bytes.\n");
+        break;
+      }
+      error = fs.write(text, output);
+      if (*error != '\0') {
+        terminal.printf(error);
+      } else {
+        terminal.printf("Executavel salvo em ");
+        fs.print_file_path(terminal, text);
       }
       break;
     }

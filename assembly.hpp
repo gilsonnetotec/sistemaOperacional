@@ -1,6 +1,6 @@
 #pragma once
 
-#include "filesystem.hpp"
+#include "bytecode.hpp"
 
 class AssemblyProgram {
   enum class Op { mov, add, sub, cmp, jmp, jz, jnz, call, ret };
@@ -271,23 +271,20 @@ class AssemblyProgram {
     }
   }
 
-public:
-  explicit AssemblyProgram(GJTecOS& terminal) : terminal(terminal) {}
-
-  void run(char* source) {
+  bool assemble(char* source) {
     unsigned int line_number = 0;
     while (source) {
       char* next = split(source, '\n');
       const char* error = assemble_line(source, ++line_number);
       if (*error != '\0') {
         report_error(line_number, error);
-        return;
+        return false;
       }
       source = next;
     }
     if (instruction_count == 0) {
       terminal.printf("Arquivo sem instrucoes. Use editar para programar.\n");
-      return;
+      return false;
     }
     for (unsigned int i = 0; i < instruction_count; ++i) {
       Instruction& instruction = instructions[i];
@@ -295,13 +292,97 @@ public:
         const int target = label_target(instruction.label);
         if (target < 0) {
           report_error(instruction.line, "Rotulo nao definido.");
-          return;
+          return false;
         }
         instruction.immediate = target;
       }
     }
-    execute();
-    terminal.put_char('\n');
+    return true;
+  }
+
+public:
+  explicit AssemblyProgram(GJTecOS& terminal) : terminal(terminal) {}
+
+  void run(char* source) {
+    if (assemble(source)) {
+      execute();
+      terminal.put_char('\n');
+    }
+  }
+
+  bool compile(char* source, Bytecode& code) {
+    if (!assemble(source)) {
+      return false;
+    }
+
+    constexpr unsigned int zero_flag = 4;
+    unsigned int positions[instruction_limit + 1];
+    unsigned int patches[instruction_limit]{};
+    for (unsigned int i = 0; i < instruction_count; ++i) {
+      const Instruction& instruction = instructions[i];
+      positions[i] = code.position();
+      switch (instruction.op) {
+        case Op::mov:
+        case Op::add:
+        case Op::sub:
+        case Op::cmp: {
+          if (instruction.op != Op::mov) {
+            code.emit(ByteOp::load, instruction.destination);
+          }
+          if (instruction.source_register >= 0) {
+            code.emit(ByteOp::load, instruction.source_register);
+          } else {
+            code.emit(ByteOp::push, instruction.immediate);
+          }
+          if (instruction.op == Op::cmp) {
+            code.emit(ByteOp::equal);
+            code.emit(ByteOp::store, zero_flag);
+          } else {
+            if (instruction.op == Op::add || instruction.op == Op::sub) {
+              code.emit(instruction.op == Op::add ? ByteOp::add : ByteOp::sub);
+            }
+            code.emit(ByteOp::store, instruction.destination);
+            if (instruction.op != Op::mov) {
+              code.emit(ByteOp::load, instruction.destination);
+              code.emit(ByteOp::push, 0);
+              code.emit(ByteOp::equal);
+              code.emit(ByteOp::store, zero_flag);
+            }
+          }
+          break;
+        }
+        case Op::jmp: patches[i] = code.branch(ByteOp::jump); break;
+        case Op::jz:
+        case Op::jnz:
+          code.emit(ByteOp::load, zero_flag);
+          patches[i] = code.branch(instruction.op == Op::jz ? ByteOp::nonzero : ByteOp::zero);
+          break;
+        case Op::call:
+          switch (static_cast<Service>(instruction.immediate)) {
+            case Service::imprimir_numero:
+              code.emit(ByteOp::load, 0);
+              code.emit(ByteOp::print_unsigned);
+              break;
+            case Service::imprimir_caractere:
+              code.emit(ByteOp::load, 0);
+              code.emit(ByteOp::print_ascii);
+              break;
+            case Service::nova_linha:
+              code.emit(ByteOp::character, '\n');
+              break;
+          }
+          break;
+        case Op::ret: code.emit(ByteOp::stop); break;
+      }
+    }
+    positions[instruction_count] = code.position();
+    code.emit(ByteOp::stop);
+    for (unsigned int i = 0; i < instruction_count; ++i) {
+      if (patches[i] != 0) {
+        code.patch(patches[i], positions[instructions[i].immediate]);
+      }
+    }
+    return true;
   }
 
   static void show_library(GJTecOS& terminal) {
@@ -315,6 +396,7 @@ public:
     terminal.printf("ret encerra o programa. Use letras minusculas na sintaxe.\n");
     terminal.printf("Exemplo: asmexemplo contagem contagem.asm\n");
     terminal.printf("Edite com editar contagem.asm e execute com asm contagem.asm.\n");
+    terminal.printf("Compile com as contagem.asm contagem.gje. Use exec contagem.gje.\n");
   }
 
   static const char* example(const char* name) {

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "kernel.hpp"
+#include "bytecode.hpp"
 
 class CProgram {
   struct Name {
@@ -16,6 +16,7 @@ class CProgram {
   static constexpr unsigned int variable_limit = 16;
   static constexpr unsigned int step_limit = 4096;
   GJTecOS& terminal;
+  Bytecode* compiler = nullptr;
   const char* cursor = nullptr;
   const char* error_at = nullptr;
   const char* error = nullptr;
@@ -157,6 +158,9 @@ class CProgram {
         }
         value = value * 10 + next;
       }
+      if (compiler) {
+        compiler->emit(ByteOp::push, value);
+      }
       return static_cast<int>(value);
     }
     const int index = variable(name());
@@ -164,12 +168,17 @@ class CProgram {
       fail("Variavel nao declarada.");
       return 0;
     }
+    if (compiler) {
+      compiler->emit(ByteOp::load, index);
+    }
     return variables[index].value;
   }
 
   int unary() {
     if (take('-')) {
-      return static_cast<int>(0u - static_cast<uint32_t>(unary()));
+      const int operand = unary();
+      emit(ByteOp::negate);
+      return static_cast<int>(0u - static_cast<uint32_t>(operand));
     }
     return primary();
   }
@@ -178,6 +187,7 @@ class CProgram {
     int value = unary();
     while (!error && take('*')) {
       value = static_cast<int>(static_cast<uint32_t>(value) * static_cast<uint32_t>(unary()));
+      emit(ByteOp::mul);
     }
     return value;
   }
@@ -187,8 +197,10 @@ class CProgram {
     while (!error) {
       if (take('+')) {
         value = static_cast<int>(static_cast<uint32_t>(value) + static_cast<uint32_t>(product()));
+        emit(ByteOp::add);
       } else if (take('-')) {
         value = static_cast<int>(static_cast<uint32_t>(value) - static_cast<uint32_t>(product()));
+        emit(ByteOp::sub);
       } else {
         break;
       }
@@ -203,13 +215,17 @@ class CProgram {
       if (prefix(cursor, "<=")) {
         cursor += 2;
         left = left <= sum();
+        emit(ByteOp::less_equal);
       } else if (prefix(cursor, ">=")) {
         cursor += 2;
         left = left >= sum();
+        emit(ByteOp::greater_equal);
       } else if (take('<')) {
         left = left < sum();
+        emit(ByteOp::less);
       } else if (take('>')) {
         left = left > sum();
+        emit(ByteOp::greater);
       } else {
         break;
       }
@@ -224,9 +240,11 @@ class CProgram {
       if (prefix(cursor, "==")) {
         cursor += 2;
         left = left == relational();
+        emit(ByteOp::equal);
       } else if (prefix(cursor, "!=")) {
         cursor += 2;
         left = left != relational();
+        emit(ByteOp::different);
       } else {
         break;
       }
@@ -243,7 +261,11 @@ class CProgram {
       fail("Variavel duplicada ou limite de variaveis atingido.");
       return;
     }
-    const int value = take('=') ? expression() : 0;
+    const bool initialized = take('=');
+    const int value = initialized ? expression() : 0;
+    if (compiler && initialized) {
+      compiler->emit(ByteOp::store, variable_count);
+    }
     expect(';', "Esperado ';' apos a declaracao.");
     if (!error) {
       variables[variable_count++] = {identifier, value};
@@ -309,7 +331,7 @@ class CProgram {
     }
     expect(')', "Esperado ')' na chamada.");
     expect(';', "Esperado ';' apos a chamada.");
-    if (!execute || error) {
+    if (error || (!execute && !compiler)) {
       return;
     }
 
@@ -317,19 +339,37 @@ class CProgram {
       char character = *start++;
       if (character == '\\') {
         character = *start++;
-        terminal.put_char(character == 'n' ? '\n' : character);
+        print(character == 'n' ? '\n' : character);
       } else if (formatted && character == '%') {
         if (*start++ == 'd') {
-          print_number(terminal, value);
+          if (compiler) {
+            compiler->emit(ByteOp::print_signed);
+          } else {
+            print_number(terminal, value);
+          }
         } else {
-          terminal.put_char('%');
+          print('%');
         }
       } else {
-        terminal.put_char(character);
+        print(character);
       }
     }
     if (!formatted) {
-      terminal.put_char('\n');
+      print('\n');
+    }
+  }
+
+  void print(char character) {
+    if (compiler) {
+      compiler->emit(ByteOp::character, static_cast<uint8_t>(character));
+    } else {
+      terminal.put_char(character);
+    }
+  }
+
+  void emit(ByteOp op) {
+    if (compiler) {
+      compiler->emit(op);
     }
   }
 
@@ -356,12 +396,23 @@ class CProgram {
       expect('(', "Esperado '(' apos if.");
       const int condition = expression();
       expect(')', "Esperado ')' apos if.");
+      const unsigned int false_branch = compiler ? compiler->branch(ByteOp::zero) : 0;
       block(execute && condition != 0);
       if (!error && word("else")) {
+        const unsigned int end_branch = compiler ? compiler->branch(ByteOp::jump) : 0;
+        if (compiler) {
+          compiler->patch(false_branch, compiler->position());
+        }
         block(execute && condition == 0);
+        if (compiler) {
+          compiler->patch(end_branch, compiler->position());
+        }
+      } else if (compiler) {
+        compiler->patch(false_branch, compiler->position());
       }
     } else if (word("while")) {
       const char* condition_start = cursor;
+      const unsigned int loop_start = compiler ? compiler->position() : 0;
       do {
         cursor = condition_start;
         expect('(', "Esperado '(' apos while.");
@@ -371,7 +422,13 @@ class CProgram {
         if (iterate && !tick()) {
           return;
         }
+        const unsigned int end_branch = compiler ? compiler->branch(ByteOp::zero) : 0;
         block(iterate);
+        if (compiler) {
+          const unsigned int repeat = compiler->branch(ByteOp::jump);
+          compiler->patch(repeat, loop_start);
+          compiler->patch(end_branch, compiler->position());
+        }
         if (!iterate) {
           break;
         }
@@ -379,6 +436,8 @@ class CProgram {
     } else if (word("return")) {
       expression();
       expect(';', "Esperado ';' apos return.");
+      emit(ByteOp::drop);
+      emit(ByteOp::stop);
       if (execute) {
         returned = true;
       }
@@ -395,7 +454,9 @@ class CProgram {
       expect('=', "Esperado '=' na atribuicao.");
       const int value = expression();
       expect(';', "Esperado ';' apos a atribuicao.");
-      if (execute && !error) {
+      if (compiler) {
+        compiler->emit(ByteOp::store, index);
+      } else if (execute && !error) {
         variables[index].value = value;
       }
     }
@@ -437,18 +498,7 @@ class CProgram {
     }
   }
 
-public:
-  explicit CProgram(GJTecOS& terminal) : terminal(terminal) {}
-
-  void run(const char* source) {
-    parse(source, false);
-    if (!error) {
-      parse(source, true);
-    }
-    if (!error) {
-      terminal.put_char('\n');
-      return;
-    }
+  void report(const char* source) {
     int line = 1;
     for (const char* at = source; at < error_at; ++at) {
       if (*at == '\n') {
@@ -462,6 +512,33 @@ public:
     terminal.printf("\n");
   }
 
+public:
+  explicit CProgram(GJTecOS& terminal) : terminal(terminal) {}
+
+  void run(const char* source) {
+    parse(source, false);
+    if (!error) {
+      parse(source, true);
+    }
+    if (error) {
+      report(source);
+    } else {
+      terminal.put_char('\n');
+    }
+  }
+
+  bool compile(const char* source, Bytecode& code) {
+    compiler = &code;
+    parse(source, false);
+    compiler = nullptr;
+    if (error) {
+      report(source);
+      return false;
+    }
+    code.emit(ByteOp::stop);
+    return true;
+  }
+
   static void show_library(GJTecOS& terminal) {
     terminal.printf("C interpretado: int main(void) ou int main().\n");
     terminal.printf("Declare ate 16 variaveis int no inicio de main.\n");
@@ -471,6 +548,7 @@ public:
     terminal.printf("printf(\"Valor: %d\\n\", valor); aceita um %d e %%.\n");
     terminal.printf("#include <stdio.h> e opcional. Comentarios // e /* */.\n");
     terminal.printf("Edite com editar ola.c, salve e execute com c ola.c.\n");
+    terminal.printf("Compile com cc ola.c ola.gje. Execute com exec ola.gje.\n");
   }
 
   static const char* example(bool count) {

@@ -1,0 +1,256 @@
+#pragma once
+
+#include "kernel.hpp"
+
+enum class ByteOp : char {
+  push = 'p', load = 'l', store = 's', drop = 'd',
+  add = '+', sub = '-', mul = '*', negate = '~',
+  equal = '=', different = '!', less = '<', greater = '>',
+  less_equal = 'm', greater_equal = 'g',
+  jump = 'j', zero = 'z', nonzero = 'n',
+  print_signed = 'i', print_unsigned = 'u', print_ascii = 'a',
+  character = 'c', stop = 'x'
+};
+
+class Bytecode {
+  static constexpr char header[] = "GJBC1\n";
+  static constexpr char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  static constexpr unsigned int slots = 16;
+  static constexpr unsigned int stack_limit = 64;
+  static constexpr unsigned int execution_limit = 32768;
+  static constexpr unsigned int start = sizeof(header) - 1;
+
+  char* output;
+  unsigned int capacity;
+  unsigned int size = 0;
+  bool complete = true;
+
+  struct Instruction {
+    ByteOp op;
+    uint32_t operand = 0;
+  };
+
+  void put(char character) {
+    if (size + 1 >= capacity) {
+      complete = false;
+      return;
+    }
+    output[size++] = character;
+    output[size] = '\0';
+  }
+
+  static int digit(char character) {
+    for (int i = 0; i < 64; ++i) {
+      if (digits[i] == character) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  static bool target_operand(ByteOp op) {
+    return op == ByteOp::jump || op == ByteOp::zero || op == ByteOp::nonzero;
+  }
+
+  static bool decode(const char*& code, Instruction& result) {
+    if (*code == '\0') {
+      return false;
+    }
+    result = {static_cast<ByteOp>(*code++), 0};
+    switch (result.op) {
+      case ByteOp::jump:
+      case ByteOp::zero:
+      case ByteOp::nonzero: {
+        const int low = digit(*code);
+        if (low < 0 || low >= 32) {
+          return false;
+        }
+        ++code;
+        const int high = digit(*code);
+        if (high < 0 || high >= 32) {
+          return false;
+        }
+        ++code;
+        result.operand = low + (high << 5);
+        return true;
+      }
+      case ByteOp::push:
+      case ByteOp::character:
+      case ByteOp::load:
+      case ByteOp::store:
+        for (unsigned int shift = 0; shift <= 30; shift += 5) {
+          const int part = digit(*code);
+          if (part < 0 || (shift == 30 && part > 3)) {
+            return false;
+          }
+          ++code;
+          result.operand |= static_cast<uint32_t>(part & 31) << shift;
+          if (part < 32) {
+            if (result.op == ByteOp::load || result.op == ByteOp::store) {
+              return result.operand < slots;
+            }
+            return result.op != ByteOp::character || printable(result.operand);
+          }
+        }
+        return false;
+      case ByteOp::drop: case ByteOp::add: case ByteOp::sub: case ByteOp::mul:
+      case ByteOp::negate: case ByteOp::equal: case ByteOp::different:
+      case ByteOp::less: case ByteOp::greater: case ByteOp::less_equal: case ByteOp::greater_equal:
+      case ByteOp::print_signed: case ByteOp::print_unsigned: case ByteOp::print_ascii:
+      case ByteOp::stop:
+        return true;
+    }
+    return false;
+  }
+
+  static bool printable(uint32_t value) {
+    return value == '\n' || (value >= ' ' && value <= '~');
+  }
+
+  static void print_number(GJTecOS& terminal, uint32_t value, bool signed_output) {
+    if (signed_output && (value & 0x80000000u)) {
+      terminal.put_char('-');
+      value = 0u - value;
+    }
+    char buffer[10];
+    unsigned int count = 0;
+    do {
+      buffer[count++] = '0' + value % 10;
+      value /= 10;
+    } while (value != 0);
+    while (count != 0) {
+      terminal.put_char(buffer[--count]);
+    }
+  }
+
+  static uint32_t calculate(ByteOp op, uint32_t left, uint32_t right) {
+    switch (op) {
+      case ByteOp::add: return left + right;
+      case ByteOp::sub: return left - right;
+      case ByteOp::mul: return left * right;
+      case ByteOp::equal: return left == right;
+      case ByteOp::different: return left != right;
+      case ByteOp::less: return static_cast<int>(left) < static_cast<int>(right);
+      case ByteOp::greater: return static_cast<int>(left) > static_cast<int>(right);
+      case ByteOp::less_equal: return static_cast<int>(left) <= static_cast<int>(right);
+      case ByteOp::greater_equal: return static_cast<int>(left) >= static_cast<int>(right);
+      default: return 0;
+    }
+  }
+
+public:
+  Bytecode(char* destination, unsigned int capacity) : output(destination), capacity(capacity) {
+    for (unsigned int i = 0; i < start; ++i) {
+      put(header[i]);
+    }
+  }
+
+  unsigned int position() const { return size; }
+  bool good() const { return complete; }
+
+  void emit(ByteOp op) { put(static_cast<char>(op)); }
+
+  void emit(ByteOp op, uint32_t operand) {
+    emit(op);
+    while (operand >= 32) {
+      put(digits[(operand & 31) | 32]);
+      operand >>= 5;
+    }
+    put(digits[operand]);
+  }
+
+  unsigned int branch(ByteOp op) {
+    emit(op);
+    const unsigned int address = position();
+    put(digits[0]);
+    put(digits[0]);
+    return address;
+  }
+
+  void patch(unsigned int address, unsigned int target) {
+    if (!complete || address + 1 >= size || target >= 1024) {
+      complete = false;
+      return;
+    }
+    output[address] = digits[target & 31];
+    output[address + 1] = digits[target >> 5];
+  }
+
+  static const char* execute(GJTecOS& terminal, const char* program) {
+    for (unsigned int i = 0; i < start; ++i) {
+      if (program[i] != header[i]) {
+        return "Formato invalido. Compile o fonte com cc ou as.\n";
+      }
+    }
+
+    bool boundaries[1024]{};
+    const char* cursor = program + start;
+    Instruction instruction;
+    while (*cursor != '\0') {
+      boundaries[cursor - program] = true;
+      if (!decode(cursor, instruction)) {
+        return "Executavel invalido.\n";
+      }
+    }
+    const char* end = cursor;
+    for (cursor = program + start; cursor < end;) {
+      decode(cursor, instruction);
+      if (target_operand(instruction.op) && !boundaries[instruction.operand]) {
+        return "Destino de salto invalido.\n";
+      }
+    }
+
+    uint32_t locals[slots]{};
+    uint32_t stack[stack_limit];
+    unsigned int depth = 0;
+    cursor = program + start;
+    for (unsigned int step = 0; step < execution_limit && cursor < end; ++step) {
+      decode(cursor, instruction);
+      const auto op = instruction.op;
+      const auto value = instruction.operand;
+      if (op == ByteOp::stop) {
+        terminal.put_char('\n');
+        return "";
+      }
+      if (op == ByteOp::jump) {
+        cursor = program + value;
+      } else if (op == ByteOp::push || op == ByteOp::load) {
+        if (depth == stack_limit) {
+          return "\nPilha do programa cheia.\n";
+        }
+        stack[depth++] = op == ByteOp::push ? value : locals[value];
+      } else if (op == ByteOp::character) {
+        terminal.put_char(static_cast<char>(value));
+      } else {
+        if (depth == 0) {
+          return "\nPilha do programa vazia.\n";
+        }
+        const uint32_t top = stack[--depth];
+        switch (op) {
+          case ByteOp::store: locals[value] = top; break;
+          case ByteOp::drop: break;
+          case ByteOp::negate: stack[depth++] = 0u - top; break;
+          case ByteOp::zero: if (top == 0) cursor = program + value; break;
+          case ByteOp::nonzero: if (top != 0) cursor = program + value; break;
+          case ByteOp::print_signed:
+          case ByteOp::print_unsigned:
+            print_number(terminal, top, op == ByteOp::print_signed);
+            break;
+          case ByteOp::print_ascii:
+            if (top >= ' ' && top <= '~') {
+              terminal.put_char(static_cast<char>(top));
+            }
+            break;
+          default:
+            if (depth == 0) {
+              return "\nOperando ausente.\n";
+            }
+            stack[depth - 1] = calculate(op, stack[depth - 1], top);
+            break;
+        }
+      }
+    }
+    return cursor == end ? "\nExecutavel sem instrucao de parada.\n"
+                         : "\nLimite de execucao atingido.\n";
+  }
+};
