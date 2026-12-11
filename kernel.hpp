@@ -15,23 +15,22 @@ class GJTecOS {
 
   int cursor_x, cursor_y;
 
-  void move_cursor(int x, int y);
-
   void advance_cursor();
+  void new_line();
 
   void put_char(char c);
-
-  void clear_screen();
 
   inline uint8_t inb(uint16_t port);
   inline void outb(uint16_t port, uint8_t value);
 
   public:
     GJTecOS();
-    const int ENTER_SCANCODE = 0x1C;
-    const int ESC_SCANCODE   = 0x01;
-    uint8_t read_key_scancode();
+    void read_line(char* line, unsigned int capacity);
+    void clear_screen();
     void reboot_system();
     void printf(const char* str);
+
+  private:
+    uint8_t read_key_scancode();
 };
 
