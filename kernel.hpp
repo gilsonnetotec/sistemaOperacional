@@ -28,6 +28,7 @@ class GJTecOS {
     void read_line(char* line, unsigned int capacity);
     void clear_screen();
     void reboot_system();
+    [[noreturn]] void shutdown_system();
     void printf(const char* str);
 
   private:

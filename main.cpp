@@ -32,7 +32,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, list, pwd, cd, mkdir, read, write };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write };
 
 struct Command {
   const char* name;
@@ -46,6 +46,7 @@ constexpr Command commands[] = {
   {"ajuda", Action::help, "ajuda", "Lista os comandos e atalhos", 0},
   {"limpar", Action::clear, "limpar", "Limpa a tela", 0},
   {"reiniciar", Action::reboot, "reiniciar", "Reinicia o sistema", 0},
+  {"desligar", Action::shutdown, "desligar", "Desliga o sistema no QEMU", 0},
   {"ls", Action::list, "ls", "Lista o diretorio atual", 0},
   {"pwd", Action::pwd, "pwd", "Exibe o caminho atual", 0},
   {"cd", Action::cd, "cd <nome|..|/>", "Entra em uma pasta, sobe ou volta a raiz", 1},
@@ -87,6 +88,9 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
       terminal.printf("Reiniciando o sistema...\n");
       terminal.reboot_system();
       break;
+    case Action::shutdown:
+      terminal.printf("Desligando o sistema...\n");
+      terminal.shutdown_system();
     case Action::list: fs.list(terminal); break;
     case Action::pwd: fs.pwd(terminal); break;
     case Action::cd: terminal.printf(fs.change_directory(name)); break;

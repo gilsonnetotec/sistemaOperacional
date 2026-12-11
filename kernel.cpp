@@ -125,6 +125,16 @@ void GJTecOS::reboot_system(){
   outb(KEYBOARD_STATUS_PORT, 0xFE);
 }
 
+[[noreturn]] void GJTecOS::shutdown_system(){
+  // Na maquina PC padrao do QEMU, PM1a_CNT em 0x604 usa SLP_TYP=0 para S5.
+  const uint16_t pm1_control = 0x604;
+  const uint16_t sleep_enable = 1u << 13;
+  asm volatile("outw %0, %1" : : "a"(sleep_enable), "Nd"(pm1_control));
+  for (;;) {
+    asm volatile("cli; hlt");
+  }
+}
+
 inline uint8_t GJTecOS::inb(uint16_t port){
   uint8_t result;
   asm volatile("inb %1, %0" : "=a"(result) : "Nd"(port));
