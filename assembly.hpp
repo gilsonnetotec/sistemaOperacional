@@ -3,8 +3,33 @@
 #include "bytecode.hpp"
 
 class AssemblyProgram {
-  enum class Op { mov, add, sub, cmp, jmp, jz, jnz, call, ret };
-  enum class Service { imprimir_numero, imprimir_caractere, nova_linha };
+  enum class Op { mov, add, sub, cmp, jmp, jz, jnz, call, ret, imul, bit_and, bit_or, bit_xor };
+  enum class Service { imprimir_numero, imprimir_caractere, nova_linha, alocar, redimensionar, liberar, ler, gravar };
+  static constexpr const char* service_names[] = {
+    "imprimir_numero", "imprimir_caractere", "nova_linha", "alocar",
+    "redimensionar", "liberar", "ler_mem", "gravar_mem"
+  };
+
+  static unsigned int memory_function(Service service) {
+    constexpr unsigned int functions[] = {CLibrary::alloc_fn, CLibrary::resize_fn, CLibrary::release_fn,
+                                          CLibrary::get_fn, CLibrary::set_fn};
+    return functions[static_cast<unsigned int>(service) - static_cast<unsigned int>(Service::alocar)];
+  }
+
+  static bool returns_in_eax(Service service) {
+    return service == Service::alocar || service == Service::ler;
+  }
+
+  static ByteOp arithmetic(Op op) {
+    switch (op) {
+      case Op::add: return ByteOp::add;
+      case Op::sub: return ByteOp::sub;
+      case Op::imul: return ByteOp::mul;
+      case Op::bit_and: return ByteOp::bit_and;
+      case Op::bit_or: return ByteOp::bit_or;
+      default: return ByteOp::bit_xor;
+    }
+  }
 
   struct Instruction {
     Op op;
@@ -147,7 +172,7 @@ class AssemblyProgram {
     char* arguments = split(line, ' ');
     arguments = arguments ? trim(arguments) : line + length(line);
     static constexpr const char* mnemonics[] = {
-      "mov", "add", "sub", "cmp", "jmp", "jz", "jnz", "call", "ret"
+      "mov", "add", "sub", "cmp", "jmp", "jz", "jnz", "call", "ret", "imul", "and", "or", "xor"
     };
     unsigned int opcode = 0;
     while (opcode < sizeof(mnemonics) / sizeof(mnemonics[0]) &&
@@ -163,6 +188,10 @@ class AssemblyProgram {
       case Op::mov:
       case Op::add:
       case Op::sub:
+      case Op::imul:
+      case Op::bit_and:
+      case Op::bit_or:
+      case Op::bit_xor:
       case Op::cmp: {
         char* source = split(arguments, ',');
         if (!source) {
@@ -185,17 +214,18 @@ class AssemblyProgram {
         }
         instruction.label = arguments;
         break;
-      case Op::call:
-        if (equal(arguments, "imprimir_numero")) {
-          instruction.immediate = static_cast<uint32_t>(Service::imprimir_numero);
-        } else if (equal(arguments, "imprimir_caractere")) {
-          instruction.immediate = static_cast<uint32_t>(Service::imprimir_caractere);
-        } else if (equal(arguments, "nova_linha")) {
-          instruction.immediate = static_cast<uint32_t>(Service::nova_linha);
-        } else {
+      case Op::call: {
+        unsigned int service = 0;
+        while (service < sizeof(service_names) / sizeof(service_names[0]) &&
+               !equal(arguments, service_names[service])) {
+          ++service;
+        }
+        if (service == sizeof(service_names) / sizeof(service_names[0])) {
           return "Rotina desconhecida. Consulte asmlib.";
         }
+        instruction.immediate = service;
         break;
+      }
       case Op::ret:
         if (*arguments != '\0') {
           return "ret recebe zero operandos.";
@@ -236,6 +266,7 @@ class AssemblyProgram {
 
   void execute() {
     uint32_t registers[4]{};
+    CLibrary library;
     bool zero = false;
     unsigned int pc = 0;
     for (unsigned int step = 0; step < step_limit && pc < instruction_count; ++step) {
@@ -248,6 +279,10 @@ class AssemblyProgram {
         case Op::mov: destination = value; break;
         case Op::add: destination += value; zero = destination == 0; break;
         case Op::sub: destination -= value; zero = destination == 0; break;
+        case Op::imul: destination *= value; break;
+        case Op::bit_and: destination &= value; zero = destination == 0; break;
+        case Op::bit_or: destination |= value; zero = destination == 0; break;
+        case Op::bit_xor: destination ^= value; zero = destination == 0; break;
         case Op::cmp: zero = destination == value; break;
         case Op::jmp: pc = value; break;
         case Op::jz: if (zero) pc = value; break;
@@ -261,6 +296,20 @@ class AssemblyProgram {
               }
               break;
             case Service::nova_linha: terminal.put_char('\n'); break;
+            default: {
+              const auto service = static_cast<Service>(value);
+              const CLibrary::Value args[] = {{registers[0], {}}, {registers[1], {}}, {registers[2], {}}};
+              uint32_t result = 0;
+              const char* error = library.call(terminal, memory_function(service), args, result);
+              if (*error != '\0') {
+                report_error(instruction.line, error);
+                return;
+              }
+              if (returns_in_eax(service)) {
+                registers[0] = result;
+              }
+              break;
+            }
           }
           break;
         case Op::ret: return;
@@ -325,6 +374,10 @@ public:
         case Op::mov:
         case Op::add:
         case Op::sub:
+        case Op::imul:
+        case Op::bit_and:
+        case Op::bit_or:
+        case Op::bit_xor:
         case Op::cmp: {
           if (instruction.op != Op::mov) {
             code.emit(ByteOp::load, instruction.destination);
@@ -338,11 +391,11 @@ public:
             code.emit(ByteOp::equal);
             code.emit(ByteOp::store, zero_flag);
           } else {
-            if (instruction.op == Op::add || instruction.op == Op::sub) {
-              code.emit(instruction.op == Op::add ? ByteOp::add : ByteOp::sub);
+            if (instruction.op != Op::mov) {
+              code.emit(arithmetic(instruction.op));
             }
             code.emit(ByteOp::store, instruction.destination);
-            if (instruction.op != Op::mov) {
+            if (instruction.op != Op::mov && instruction.op != Op::imul) {
               code.emit(ByteOp::load, instruction.destination);
               code.emit(ByteOp::push, 0);
               code.emit(ByteOp::equal);
@@ -370,6 +423,20 @@ public:
             case Service::nova_linha:
               code.emit(ByteOp::character, '\n');
               break;
+            default: {
+              const auto service = static_cast<Service>(instruction.immediate);
+              const unsigned int id = memory_function(service);
+              for (unsigned int argument = 0; argument < CLibrary::functions[id].count; ++argument) {
+                code.emit(ByteOp::load, argument);
+              }
+              code.emit(ByteOp::library, id);
+              if (returns_in_eax(service)) {
+                code.emit(ByteOp::store, 0);
+              } else {
+                code.emit(ByteOp::drop);
+              }
+              break;
+            }
           }
           break;
         case Op::ret: code.emit(ByteOp::stop); break;
@@ -387,12 +454,17 @@ public:
 
   static void show_library(GJTecOS& terminal) {
     terminal.printf("Assembly interpretado | registradores eax, ebx, ecx, edx\n");
-    terminal.printf("mov, add, sub, cmp: registrador, registrador ou numero\n");
+    terminal.printf("mov, add, sub, imul, and, or, xor, cmp: registrador e operando\n");
     terminal.printf("Numeros sem sinal em decimal ou hexadecimal (0x41).\n");
     terminal.printf("jmp, jz, jnz: rotulo. Declare com nome: e comente com ;\n");
     terminal.printf("call imprimir_numero    Exibe eax em decimal\n");
     terminal.printf("call imprimir_caractere Exibe o ASCII imprimivel de eax\n");
     terminal.printf("call nova_linha        Pula uma linha\n");
+    terminal.printf("call alocar: eax recebe o ID de um vetor de eax inteiros.\n");
+    terminal.printf("call redimensionar: eax = ID; ebx = novo tamanho.\n");
+    terminal.printf("call ler_mem: eax = ID; ebx = indice; resultado em eax.\n");
+    terminal.printf("call gravar_mem: eax = ID; ebx = indice; ecx = valor.\n");
+    terminal.printf("call liberar: eax = ID.\n");
     terminal.printf("ret encerra o programa. Use letras minusculas na sintaxe.\n");
     terminal.printf("Exemplo: asmexemplo contagem contagem.asm\n");
     terminal.printf("Edite com editar contagem.asm e execute com asm contagem.asm.\n");
@@ -400,6 +472,20 @@ public:
   }
 
   static const char* example(const char* name) {
+    if (equal(name, "memoria")) {
+      return "mov eax, 2\n"
+             "call alocar\n"
+             "mov edx, eax\n"
+             "xor ebx, ebx\n"
+             "mov ecx, 6\n"
+             "imul ecx, 7\n"
+             "call gravar_mem\n"
+             "call ler_mem\n"
+             "call imprimir_numero\n"
+             "mov eax, edx\n"
+             "call liberar\n"
+             "ret\n";
+    }
     if (equal(name, "contagem")) {
       return "mov eax, 3\n"
              "repetir:\n"

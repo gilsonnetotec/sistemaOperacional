@@ -4,12 +4,14 @@
 
 enum class ByteOp : char {
   push = 'p', load = 'l', store = 's', drop = 'd',
-  add = '+', sub = '-', mul = '*', negate = '~',
+  add = '+', sub = '-', mul = '*', negate = '~', div = '/', rem = '%',
+  bit_and = '&', bit_or = '|', bit_xor = '^',
   equal = '=', different = '!', less = '<', greater = '>',
   less_equal = 'm', greater_equal = 'g',
   jump = 'j', zero = 'z', nonzero = 'n',
   print_signed = 'i', print_unsigned = 'u', print_ascii = 'a',
-  character = 'c', stop = 'x', string = 't', library = 'f'
+  character = 'c', stop = 'x', string = 't', library = 'f',
+  try_begin = 'h', try_end = 'e', raise = 'r'
 };
 
 class Bytecode {
@@ -18,6 +20,7 @@ class Bytecode {
   static constexpr unsigned int slots = 16;
   static constexpr unsigned int stack_limit = 64;
   static constexpr unsigned int execution_limit = 32768;
+  static constexpr unsigned int handler_limit = 16;
   static constexpr unsigned int start = sizeof(header) - 1;
 
   char* output;
@@ -50,7 +53,7 @@ class Bytecode {
   }
 
   static bool target_operand(ByteOp op) {
-    return op == ByteOp::jump || op == ByteOp::zero || op == ByteOp::nonzero;
+    return op == ByteOp::jump || op == ByteOp::zero || op == ByteOp::nonzero || op == ByteOp::try_begin;
   }
 
   static bool decode(const char*& code, Instruction& result) {
@@ -61,7 +64,8 @@ class Bytecode {
     switch (result.op) {
       case ByteOp::jump:
       case ByteOp::zero:
-      case ByteOp::nonzero: {
+      case ByteOp::nonzero:
+      case ByteOp::try_begin: {
         const int low = digit(*code);
         if (low < 0 || low >= 32) {
           return false;
@@ -112,7 +116,9 @@ class Bytecode {
       case ByteOp::negate: case ByteOp::equal: case ByteOp::different:
       case ByteOp::less: case ByteOp::greater: case ByteOp::less_equal: case ByteOp::greater_equal:
       case ByteOp::print_signed: case ByteOp::print_unsigned: case ByteOp::print_ascii:
-      case ByteOp::stop:
+      case ByteOp::div: case ByteOp::rem:
+      case ByteOp::bit_and: case ByteOp::bit_or: case ByteOp::bit_xor:
+      case ByteOp::try_end: case ByteOp::raise: case ByteOp::stop:
         return true;
     }
     return false;
@@ -143,6 +149,9 @@ class Bytecode {
       case ByteOp::add: return left + right;
       case ByteOp::sub: return left - right;
       case ByteOp::mul: return left * right;
+      case ByteOp::bit_and: return left & right;
+      case ByteOp::bit_or: return left | right;
+      case ByteOp::bit_xor: return left ^ right;
       case ByteOp::equal: return left == right;
       case ByteOp::different: return left != right;
       case ByteOp::less: return static_cast<int>(left) < static_cast<int>(right);
@@ -154,6 +163,17 @@ class Bytecode {
   }
 
 public:
+  static const char* divide(ByteOp op, int left, int right, int& result) {
+    if (right == 0) {
+      return "Divisao por zero.";
+    }
+    if (left == (-2147483647 - 1) && right == -1) {
+      return "Resultado da divisao fora do intervalo.";
+    }
+    result = op == ByteOp::div ? left / right : left % right;
+    return "";
+  }
+
   Bytecode(char* destination, unsigned int capacity) : output(destination), capacity(capacity) {
     for (unsigned int i = 0; i < start; ++i) {
       put(header[i]);
@@ -226,6 +246,9 @@ public:
     CLibrary::Value stack[stack_limit];
     CLibrary library;
     unsigned int depth = 0;
+    struct Handler { unsigned int target; unsigned int depth; };
+    Handler handlers[handler_limit];
+    unsigned int handler_count = 0;
     cursor = program + start;
     for (unsigned int step = 0; step < execution_limit && cursor < end; ++step) {
       decode(cursor, instruction);
@@ -235,7 +258,17 @@ public:
         terminal.put_char('\n');
         return "";
       }
-      if (op == ByteOp::jump) {
+      if (op == ByteOp::try_begin) {
+        if (handler_count == handler_limit || depth == stack_limit) {
+          return "\nLimite de tratadores de excecao atingido.\n";
+        }
+        handlers[handler_count++] = {value, depth};
+      } else if (op == ByteOp::try_end) {
+        if (handler_count == 0) {
+          return "\nTratador de excecao inexistente.\n";
+        }
+        --handler_count;
+      } else if (op == ByteOp::jump) {
         cursor = program + value;
       } else if (op == ByteOp::push || op == ByteOp::load || op == ByteOp::string) {
         if (depth == stack_limit) {
@@ -274,6 +307,17 @@ public:
         switch (op) {
           case ByteOp::store: locals[value] = top; break;
           case ByteOp::drop: break;
+          case ByteOp::raise:
+            if (handler_count == 0) {
+              terminal.printf("\nExcecao C++ nao capturada: ");
+              print_number(terminal, top, true);
+              return "\n";
+            }
+            --handler_count;
+            depth = handlers[handler_count].depth;
+            cursor = program + handlers[handler_count].target;
+            stack[depth++] = {top, {}};
+            break;
           case ByteOp::negate: stack[depth++] = {0u - top, {}}; break;
           case ByteOp::zero: if (top == 0) cursor = program + value; break;
           case ByteOp::nonzero: if (top != 0) cursor = program + value; break;
@@ -293,7 +337,19 @@ public:
             if (stack[depth - 1].text.data) {
               return "\nOperando inteiro esperado.\n";
             }
-            stack[depth - 1].number = calculate(op, stack[depth - 1].number, top);
+            if (op == ByteOp::div || op == ByteOp::rem) {
+              int result = 0;
+              const char* message = divide(op, static_cast<int>(stack[depth - 1].number),
+                                           static_cast<int>(top), result);
+              if (*message != '\0') {
+                terminal.printf("\n");
+                terminal.printf(message);
+                return "\n";
+              }
+              stack[depth - 1].number = static_cast<uint32_t>(result);
+            } else {
+              stack[depth - 1].number = calculate(op, stack[depth - 1].number, top);
+            }
             break;
         }
       }

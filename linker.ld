@@ -26,7 +26,11 @@ SECTIONS
   {
     __rodata_start = .;
     *(.rodata*)
-    *(.eh_frame*)
+    *(.gcc_except_table*)
+    . = ALIGN(8);
+    __eh_frame_start = .;
+    KEEP(*(.eh_frame))
+    LONG(0)
   } :rodata
 
   .data ALIGN(4096) :

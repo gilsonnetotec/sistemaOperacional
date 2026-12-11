@@ -1,10 +1,10 @@
 #pragma once
 
-#include "kernel.hpp"
+#include "program_memory.hpp"
 
 class CLibrary {
 public:
-  enum class Header { stdio, stdlib, string, ctype, limits, stdint, stdbool, assert, gjmath };
+  enum class Header { stdio, stdlib, string, ctype, limits, stdint, stdbool, assert, gjmath, gjmem };
   struct Text {
     const char* data = nullptr;
     unsigned int size = 0;
@@ -26,7 +26,7 @@ public:
     strlen_fn, strcmp_fn, strncmp_fn, strnlen_fn,
     isalnum_fn, isalpha_fn, isblank_fn, iscntrl_fn, isdigit_fn,
     isgraph_fn, islower_fn, isprint_fn, ispunct_fn, isspace_fn, isupper_fn, isxdigit_fn,
-    tolower_fn, toupper_fn, assert_fn, min_fn, max_fn, clamp_fn, gcd_fn, isqrt_fn, ipow_fn
+    tolower_fn, toupper_fn, assert_fn, min_fn, max_fn, clamp_fn, gcd_fn, isqrt_fn, ipow_fn, alloc_fn, resize_fn, release_fn, get_fn, set_fn
   };
   static constexpr Function functions[] = {
     {"putchar", Header::stdio, 1, 0, "putchar(c) - escreve um caractere"},
@@ -60,9 +60,14 @@ public:
     {"igcd", Header::gjmath, 2, 0, "igcd(a, b) - maximo divisor comum"},
     {"isqrt", Header::gjmath, 1, 0, "isqrt(n) - raiz quadrada inteira"},
     {"ipow", Header::gjmath, 2, 0, "ipow(base, expoente) - potencia inteira de 32 bits"},
+    {"alloc_ints", Header::gjmem, 1, 0, "alloc_ints(n) - aloca n inteiros zerados e retorna ID"},
+    {"resize_ints", Header::gjmem, 2, 0, "resize_ints(id, n) - redimensiona e preserva os valores"},
+    {"free_ints", Header::gjmem, 1, 0, "free_ints(id) - libera o vetor"},
+    {"get_int", Header::gjmem, 2, 0, "get_int(id, i) - le um inteiro pelo indice"},
+    {"set_int", Header::gjmem, 3, 0, "set_int(id, i, n) - grava um inteiro pelo indice"},
   };
   static constexpr unsigned int function_count = sizeof(functions) / sizeof(functions[0]);
-  static_assert(function_count == ipow_fn + 1);
+  static_assert(function_count == set_fn + 1);
 
   struct NamedHeader {
     const char* name;
@@ -72,6 +77,7 @@ public:
     {"stdio.h", Header::stdio}, {"stdlib.h", Header::stdlib}, {"string.h", Header::string},
     {"ctype.h", Header::ctype}, {"limits.h", Header::limits}, {"stdint.h", Header::stdint},
     {"stdbool.h", Header::stdbool}, {"assert.h", Header::assert}, {"gjmath.h", Header::gjmath},
+    {"gjmem.h", Header::gjmem},
   };
 
   struct Constant {
@@ -91,6 +97,7 @@ public:
 
 private:
   uint32_t random_state = 1;
+  ProgramMemory memory;
 
   struct Reader {
     Text text;
@@ -186,6 +193,11 @@ public:
       }
     }
     return i == text.size && name[i] == '\0';
+  }
+
+  void reset() {
+    random_state = 1;
+    memory.reset();
   }
 
   const char* call(GJTecOS& terminal, unsigned int id, const Value* args, uint32_t& result) {
@@ -288,6 +300,14 @@ public:
           base *= base;
         }
         break;
+      }
+      case alloc_fn: return memory.allocate(args[0].number, result);
+      case resize_fn: return memory.resize(args[0].number, args[1].number);
+      case release_fn: return memory.release(args[0].number);
+      case get_fn: return memory.access(args[0].number, args[1].number, result, false);
+      case set_fn: {
+        uint32_t value = args[2].number;
+        return memory.access(args[0].number, args[1].number, value, true);
       }
     }
     return "";

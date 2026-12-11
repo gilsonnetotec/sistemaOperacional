@@ -23,6 +23,7 @@ class CppLibrary {
     {"cstdint", "std::int32_t e constantes INT32_MIN, INT32_MAX, UINT8_MAX, UINT16_MAX", nullptr},
     {"climits", "Limites de tipos inteiros via CHAR_BIT, INT_MIN e INT_MAX", "limits.h"},
     {"cassert", "assert(condicao) interrompe o programa se a condicao for falsa", nullptr},
+    {"gjmem.h", "Vetores de inteiros dinamicos com indices verificados", "gjmem.h"},
   };
 
 public:
@@ -75,7 +76,7 @@ public:
       terminal.printf(header.summary);
       terminal.put_char('\n');
     }
-    terminal.printf("\nSubconjunto com int, bool, const e literais de texto.\n");
+    terminal.printf("\nint, bool, const, textos e try/throw/catch com valores int.\n");
     terminal.printf("Exemplo: cppexemplo biblioteca.cpp\n");
     terminal.printf("Use cxx biblioteca.cpp biblioteca.gje e exec biblioteca.gje.\n");
   }
@@ -89,9 +90,12 @@ public:
         "#include <limits>\n"
         "#include <cstdint>\n"
         "#include <cassert>\n"
+        "#include <gjmem.h>\n"
         "int main() {\n"
         "  const std::int32_t n = std::clamp(14, 0, 10);\n"
         "  bool ok = n;\n"
+        "  int vetor = alloc_ints(1);\n"
+        "  set_int(vetor, 0, n);\n"
         "  assert(ok == true);\n"
         "  assert(std::numeric_limits<int>::lowest() < 0);\n"
         "  assert(std::string_view(\"\").empty());\n"
@@ -99,6 +103,12 @@ public:
         "  std::cout << \"Limite: \" << n << std::endl;\n"
         "  std::cout << \"MDC: \" << std::gcd(84, 18) << '\\n';\n"
         "  std::cout << \"Letras: \" << std::string_view(\"GJ\").size() << std::endl;\n"
+        "  try {\n"
+        "    throw get_int(vetor, 0);\n"
+        "  } catch (int erro) {\n"
+        "    std::cout << \"Capturada: \" << erro << std::endl;\n"
+        "  }\n"
+        "  free_ints(vetor);\n"
         "  return 0;\n"
         "}\n";
   }

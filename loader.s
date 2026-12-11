@@ -113,6 +113,17 @@ long_mode:
   mov %ax, %fs
   mov %ax, %gs
   lea kernel_stack(%rip), %rsp
+  # The compiler runtime archives may use SSE2 on the primary CPU.
+  mov %cr0, %rax
+  and $~((1 << 2) | (1 << 3)), %rax
+  or $(1 << 1), %rax
+  mov %rax, %cr0
+  mov %cr4, %rax
+  or $((1 << 9) | (1 << 10)), %rax
+  mov %rax, %cr4
+  fninit
+  ldmxcsr default_mxcsr(%rip)
+
   mov %esi, %edi
   mov %ebp, %esi
   xor %ebp, %ebp
@@ -131,6 +142,9 @@ gdt:
 gdt_pointer:
   .word . - gdt - 1
   .long gdt
+.balign 4
+default_mxcsr:
+  .long 0x1f80
 cpu_message:
   .asciz "GJ-TEC-OS requer um processador x86-64."
 

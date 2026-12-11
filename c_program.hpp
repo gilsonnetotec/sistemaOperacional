@@ -27,6 +27,8 @@ class CProgram {
   unsigned int variable_count = 0;
   unsigned int steps = 0;
   bool returned = false;
+  bool pending_exception = false;
+  int thrown_value = 0;
 
   static bool letter(char value) {
     return (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') || value == '_';
@@ -404,6 +406,12 @@ class CProgram {
   }
 
   int unary() {
+    if (take('!')) {
+      const int operand = unary();
+      constant(0);
+      emit(ByteOp::equal);
+      return operand == 0;
+    }
     if (take('-')) {
       const int operand = unary();
       emit(ByteOp::negate);
@@ -414,9 +422,28 @@ class CProgram {
 
   int product() {
     int value = unary();
-    while (!error && take('*')) {
-      value = static_cast<int>(static_cast<uint32_t>(value) * static_cast<uint32_t>(unary()));
-      emit(ByteOp::mul);
+    while (!error) {
+      if (take('*')) {
+        value = static_cast<int>(static_cast<uint32_t>(value) * static_cast<uint32_t>(unary()));
+        emit(ByteOp::mul);
+        continue;
+      }
+      ByteOp operation;
+      if (take('/')) {
+        operation = ByteOp::div;
+      } else if (take('%')) {
+        operation = ByteOp::rem;
+      } else {
+        break;
+      }
+      const int divisor = unary();
+      emit(operation);
+      if (evaluating && !error) {
+        const char* message = Bytecode::divide(operation, value, divisor, value);
+        if (*message != '\0') {
+          fail(message);
+        }
+      }
     }
     return value;
   }
@@ -673,7 +700,67 @@ class CProgram {
   void block(bool execute) {
     expect('{', "Esperado '{'.");
     while (!error && !take('}')) {
-      statement(execute && !returned);
+      statement(execute && !returned && !pending_exception);
+    }
+  }
+
+  void try_statement(bool execute) {
+    const unsigned int handler = compiler ? compiler->branch(ByteOp::try_begin) : 0;
+    block(execute);
+    if (error) {
+      return;
+    }
+    if (!word("catch")) {
+      fail("Esperado catch apos try.");
+      return;
+    }
+    expect('(', "Esperado '(' apos catch.");
+    const unsigned int previous_count = variable_count;
+    const bool catch_all = token("...");
+    bool binds_value = false;
+    Name identifier{};
+    if (!catch_all) {
+      if (!word("int")) {
+        fail("Use catch (int nome) ou catch (...).");
+        return;
+      }
+      skip();
+      if (*cursor != ')') {
+        identifier = name();
+        if (variable_count == variable_limit || variable(identifier) >= 0) {
+          fail("Variavel de catch duplicada ou limite atingido.");
+          return;
+        }
+        binds_value = true;
+      }
+    }
+    expect(')', "Esperado ')' apos catch.");
+    if (error) {
+      return;
+    }
+
+    unsigned int after = 0;
+    if (compiler) {
+      compiler->emit(ByteOp::try_end);
+      after = compiler->branch(ByteOp::jump);
+      compiler->patch(handler, compiler->position());
+      if (binds_value) {
+        compiler->emit(ByteOp::store, variable_count);
+      } else {
+        compiler->emit(ByteOp::drop);
+      }
+    }
+    if (binds_value) {
+      variables[variable_count++] = {identifier, thrown_value, false, false};
+    }
+    const bool caught = execute && pending_exception;
+    if (caught) {
+      pending_exception = false;
+    }
+    block(caught);
+    variable_count = previous_count;
+    if (compiler) {
+      compiler->patch(after, compiler->position());
     }
   }
 
@@ -689,7 +776,17 @@ class CProgram {
     if (execute && !tick()) {
       return;
     }
-    if (word("if")) {
+    if (cpp && word("try")) {
+      try_statement(execute);
+    } else if (cpp && word("throw")) {
+      const int value = evaluate(execute);
+      expect(';', "Esperado ';' apos throw.");
+      emit(ByteOp::raise);
+      if (execute && !error) {
+        thrown_value = value;
+        pending_exception = true;
+      }
+    } else if (word("if")) {
       expect('(', "Esperado '(' apos if.");
       const int condition = evaluate(execute);
       expect(')', "Esperado ')' apos if.");
@@ -729,7 +826,7 @@ class CProgram {
         if (!iterate) {
           break;
         }
-      } while (!error && !returned);
+      } while (!error && !returned && !pending_exception);
     } else if (word("return")) {
       evaluate(execute);
       expect(';', "Esperado ';' apos return.");
@@ -783,7 +880,9 @@ class CProgram {
     variable_count = 0;
     steps = 0;
     returned = false;
-    library = CLibrary{};
+    pending_exception = false;
+    thrown_value = 0;
+    library.reset();
     while (!error && take('#')) {
       if (!word("include") || !take('<')) {
         fail("Use #include <cabecalho.h>.");
@@ -829,7 +928,7 @@ class CProgram {
       declaration(execute, immutable, boolean);
     }
     while (!error && !take('}')) {
-      statement(execute && !returned);
+      statement(execute && !returned && !pending_exception);
     }
     skip();
     if (*cursor != '\0') {
@@ -861,6 +960,10 @@ public:
     }
     if (error) {
       report(source);
+    } else if (pending_exception) {
+      terminal.printf("\nExcecao C++ nao capturada: ");
+      print_number(terminal, thrown_value);
+      terminal.put_char('\n');
     } else {
       terminal.put_char('\n');
     }
@@ -891,7 +994,7 @@ public:
     }
     terminal.printf("C interpretado: int main(void) ou int main().\n");
     terminal.printf("Declare ate 16 variaveis int no inicio de main.\n");
-    terminal.printf("Use atribuicao, +, -, *, comparacoes e parenteses.\n");
+    terminal.printf("Use atribuicao, +, -, *, /, %, !, comparacoes e parenteses.\n");
     terminal.printf("if, else e while usam blocos entre chaves. return encerra main.\n");
     terminal.printf("puts(\"Texto\"); imprime uma linha.\n");
     terminal.printf("printf(\"Valor: %d\\n\", valor); aceita um %d e %%.\n");
@@ -938,6 +1041,21 @@ public:
         "  printf(\"raiz: %d\\n\", isqrt(81));\n"
         "  putchar(toupper('a'));\n"
         "  putchar('\\n');\n"
+        "  return 0;\n"
+        "}\n";
+  }
+
+  static const char* memory_example() {
+    return
+        "#include <stdio.h>\n"
+        "#include <gjmem.h>\n"
+        "int main(void) {\n"
+        "  int vetor = alloc_ints(2);\n"
+        "  set_int(vetor, 0, 42);\n"
+        "  resize_ints(vetor, 3);\n"
+        "  printf(\"Valor: %d\\n\", get_int(vetor, 0));\n"
+        "  printf(\"Resto: %d\\n\", get_int(vetor, 0) % 5);\n"
+        "  free_ints(vetor);\n"
         "  return 0;\n"
         "}\n";
   }

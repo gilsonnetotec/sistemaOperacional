@@ -8,13 +8,14 @@ CXXFLAGS = -m64 -ffreestanding -mno-red-zone -mgeneral-regs-only -fno-pie -O2 -W
 ASFLAGS = --64
 LDFLAGS = -melf_x86_64 -z max-page-size=0x1000
 
-objs = loader.o kernel.o main.o
+objs = loader.o kernel.o main.o kernel_runtime.o
+runtime_archives = $(foreach lib,libsupc++.a libgcc_eh.a libgcc.a,$(shell $(CXX) -print-file-name=$(lib)))
 
 $(TARGET): $(KERNEL_ELF)
 	$(OBJCOPY) -O elf32-i386 $< $@
 
 $(KERNEL_ELF): linker.ld $(objs)
-	$(LD) $(LDFLAGS) -T $< -o $@ $(objs)
+	$(LD) $(LDFLAGS) -T $< -o $@ $(objs) --start-group $(runtime_archives) --end-group
 
 %.o: %.cpp Makefile
 	$(CXX) $(CXXFLAGS) -o $@ -c $<
@@ -22,7 +23,7 @@ $(KERNEL_ELF): linker.ld $(objs)
 %.o: %.s Makefile
 	$(AS) $(ASFLAGS) -o $@ $<
 
-main.o kernel.o: $(wildcard *.hpp)
+main.o kernel.o kernel_runtime.o: $(wildcard *.hpp)
 
 install: $(TARGET)
 	sudo cp $< /boot/$(TARGET)

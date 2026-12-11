@@ -3,6 +3,7 @@
 #include "c_program.hpp"
 #include "console_input.hpp"
 #include "external_fat.hpp"
+#include "kernel_runtime.hpp"
 
 namespace {
 
@@ -36,7 +37,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime };
 
 struct Command {
   const char* name;
@@ -65,10 +66,10 @@ constexpr Command commands[] = {
   {"rm", Action::rm, "rm <nome>", "Remove arquivo desta pasta", 1, false, {PathArgument::file}},
   {"asm", Action::assembly, "asm <nome>", "Interpreta Assembly", 1, false, {PathArgument::file}},
   {"asmlib", Action::assembly_library, "asmlib", "Referencia de Assembly", 0},
-  {"asmexemplo", Action::assembly_example, "asmexemplo <contagem|letras> <nome>", "Salva um exemplo", 2},
+  {"asmexemplo", Action::assembly_example, "asmexemplo <tipo> <nome>", "Salva um exemplo", 2},
   {"c", Action::c, "c <nome>", "Interpreta C", 1, false, {PathArgument::file}},
   {"clib", Action::c_library, "clib [cabecalho.h]", "Lista as bibliotecas C", 1, true},
-  {"cexemplo", Action::c_example, "cexemplo <ola|contagem|biblioteca> <nome>", "Salva um exemplo C", 2},
+  {"cexemplo", Action::c_example, "cexemplo <tipo> <nome>", "Salva um exemplo C", 2},
   {"cc", Action::compile_c, "cc <fonte> <saida.gje>", "Compila C", 2, false, {PathArgument::file, PathArgument::file}},
   {"as", Action::compile_asm, "as <fonte> <saida.gje>", "Compila Assembly", 2, false, {PathArgument::file, PathArgument::file}},
   {"exec", Action::run_executable, "exec <arquivo.gje>", "Roda um executavel", 1, false, {PathArgument::file}},
@@ -79,6 +80,7 @@ constexpr Command commands[] = {
   {"cxx", Action::compile_cpp, "cxx <fonte> <saida.gje>", "Compila C++", 2, false, {PathArgument::file, PathArgument::file}},
   {"cpplib", Action::cpp_library, "cpplib [cabecalho]", "Lista bibliotecas C++", 1, true},
   {"cppexemplo", Action::cpp_example, "cppexemplo <nome>", "Salva exemplo C++", 1},
+  {"runtime", Action::runtime, "runtime", "Testa o heap e as excecoes nativas", 0},
 };
 
 unsigned int text_length(const char* text) {
@@ -132,6 +134,7 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
   }
 
   switch (command.action) {
+    case Action::runtime: show_runtime(terminal); break;
     case Action::help: show_help(terminal); break;
     case Action::history: console.print_history(); break;
     case Action::external_list:
@@ -228,13 +231,15 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
         program = AssemblyProgram::example(name);
       } else if (equals(name, "biblioteca")) {
         program = CProgram::library_example();
+      } else if (equals(name, "memoria")) {
+        program = CProgram::memory_example();
       } else if (equals(name, "ola") || equals(name, "contagem")) {
         program = CProgram::example(equals(name, "contagem"));
       }
       if (!program) {
         terminal.printf(command.action == Action::c_example
-                            ? "Exemplos C disponiveis: ola, contagem e biblioteca.\n"
-                            : "Exemplos Assembly disponiveis: contagem e letras.\n");
+                            ? "Exemplos C: ola, contagem, biblioteca e memoria.\n"
+                            : "Exemplos Assembly: contagem, letras e memoria.\n");
         break;
       }
       const char* error = fs.save_example(text, program);
@@ -270,6 +275,7 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
 static_assert(sizeof(void*) == 8, "O kernel requer compilacao em 64 bits.");
 
 extern "C" void kmain(void*, unsigned int) {
+  runtime_init();
   GJTecOS terminal;
   FileSystem fs;
   ConsoleInput console(terminal, fs);
