@@ -1,6 +1,6 @@
 #pragma once
 
-#include "kernel.hpp"
+#include "c_library.hpp"
 
 enum class ByteOp : char {
   push = 'p', load = 'l', store = 's', drop = 'd',
@@ -9,7 +9,7 @@ enum class ByteOp : char {
   less_equal = 'm', greater_equal = 'g',
   jump = 'j', zero = 'z', nonzero = 'n',
   print_signed = 'i', print_unsigned = 'u', print_ascii = 'a',
-  character = 'c', stop = 'x'
+  character = 'c', stop = 'x', string = 't', library = 'f'
 };
 
 class Bytecode {
@@ -28,6 +28,7 @@ class Bytecode {
   struct Instruction {
     ByteOp op;
     uint32_t operand = 0;
+    CLibrary::Text text{};
   };
 
   void put(char character) {
@@ -75,6 +76,8 @@ class Bytecode {
         return true;
       }
       case ByteOp::push:
+      case ByteOp::string:
+      case ByteOp::library:
       case ByteOp::character:
       case ByteOp::load:
       case ByteOp::store:
@@ -88,6 +91,18 @@ class Bytecode {
           if (part < 32) {
             if (result.op == ByteOp::load || result.op == ByteOp::store) {
               return result.operand < slots;
+            }
+            if (result.op == ByteOp::library) {
+              return result.operand < CLibrary::function_count;
+            }
+            if (result.op == ByteOp::string) {
+              result.text = {code, result.operand};
+              for (uint32_t i = 0; i < result.operand; ++i) {
+                if (*code == '\0') {
+                  return false;
+                }
+                ++code;
+              }
             }
             return result.op != ByteOp::character || printable(result.operand);
           }
@@ -159,6 +174,13 @@ public:
     put(digits[operand]);
   }
 
+  void emit_string(CLibrary::Text text) {
+    emit(ByteOp::string, text.size);
+    for (unsigned int i = 0; i < text.size; ++i) {
+      put(text.data[i]);
+    }
+  }
+
   unsigned int branch(ByteOp op) {
     emit(op);
     const unsigned int address = position();
@@ -201,7 +223,8 @@ public:
     }
 
     uint32_t locals[slots]{};
-    uint32_t stack[stack_limit];
+    CLibrary::Value stack[stack_limit];
+    CLibrary library;
     unsigned int depth = 0;
     cursor = program + start;
     for (unsigned int step = 0; step < execution_limit && cursor < end; ++step) {
@@ -214,22 +237,44 @@ public:
       }
       if (op == ByteOp::jump) {
         cursor = program + value;
-      } else if (op == ByteOp::push || op == ByteOp::load) {
+      } else if (op == ByteOp::push || op == ByteOp::load || op == ByteOp::string) {
         if (depth == stack_limit) {
           return "\nPilha do programa cheia.\n";
         }
-        stack[depth++] = op == ByteOp::push ? value : locals[value];
+        if (op == ByteOp::string) {
+          stack[depth++] = {0, instruction.text};
+        } else {
+          stack[depth++] = {op == ByteOp::push ? value : locals[value], {}};
+        }
       } else if (op == ByteOp::character) {
         terminal.put_char(static_cast<char>(value));
+      } else if (op == ByteOp::library) {
+        const unsigned int count = CLibrary::functions[value].count;
+        if (count > depth || depth - count == stack_limit) {
+          return "\nPilha invalida para chamada de biblioteca.\n";
+        }
+        depth -= count;
+        uint32_t result = 0;
+        const char* error = library.call(terminal, value, stack + depth, result);
+        if (*error != '\0') {
+          terminal.printf("\n");
+          terminal.printf(error);
+          return "\n";
+        }
+        stack[depth++] = {result, {}};
       } else {
         if (depth == 0) {
           return "\nPilha do programa vazia.\n";
         }
-        const uint32_t top = stack[--depth];
+        const CLibrary::Value operand = stack[--depth];
+        if (operand.text.data) {
+          return "\nOperando inteiro esperado.\n";
+        }
+        const uint32_t top = operand.number;
         switch (op) {
           case ByteOp::store: locals[value] = top; break;
           case ByteOp::drop: break;
-          case ByteOp::negate: stack[depth++] = 0u - top; break;
+          case ByteOp::negate: stack[depth++] = {0u - top, {}}; break;
           case ByteOp::zero: if (top == 0) cursor = program + value; break;
           case ByteOp::nonzero: if (top != 0) cursor = program + value; break;
           case ByteOp::print_signed:
@@ -245,7 +290,10 @@ public:
             if (depth == 0) {
               return "\nOperando ausente.\n";
             }
-            stack[depth - 1] = calculate(op, stack[depth - 1], top);
+            if (stack[depth - 1].text.data) {
+              return "\nOperando inteiro esperado.\n";
+            }
+            stack[depth - 1].number = calculate(op, stack[depth - 1].number, top);
             break;
         }
       }

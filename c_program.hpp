@@ -3,10 +3,7 @@
 #include "bytecode.hpp"
 
 class CProgram {
-  struct Name {
-    const char* start;
-    unsigned int size;
-  };
+  using Name = CLibrary::Text;
 
   struct Variable {
     Name name;
@@ -17,6 +14,8 @@ class CProgram {
   static constexpr unsigned int step_limit = 4096;
   GJTecOS& terminal;
   Bytecode* compiler = nullptr;
+  CLibrary library;
+  bool evaluating = false;
   const char* cursor = nullptr;
   const char* error_at = nullptr;
   const char* error = nullptr;
@@ -42,7 +41,7 @@ class CProgram {
       return false;
     }
     for (unsigned int i = 0; i < left.size; ++i) {
-      if (left.start[i] != right.start[i]) {
+      if (left.data[i] != right.data[i]) {
         return false;
       }
     }
@@ -141,12 +140,115 @@ class CProgram {
     return -1;
   }
 
+  CLibrary::Text literal() {
+    if (!take('"')) {
+      fail("Argumento deve ser um texto entre aspas.");
+      return {};
+    }
+    const char* start = cursor;
+    while (*cursor != '\0' && *cursor != '\n' && *cursor != '"') {
+      if (*cursor == '\\') {
+        ++cursor;
+        if (*cursor != 'n' && *cursor != 't' && *cursor != 'r' &&
+            *cursor != '\\' && *cursor != '"') {
+          fail("Escape de texto invalido.");
+          return {};
+        }
+      }
+      ++cursor;
+    }
+    if (*cursor != '"') {
+      fail("Texto sem aspas de fechamento.");
+      return {};
+    }
+    const CLibrary::Text text{start, static_cast<unsigned int>(cursor - start)};
+    ++cursor;
+    return text;
+  }
+
+  int function(Name identifier) {
+    unsigned int id = 0;
+    while (id < CLibrary::function_count &&
+           !CLibrary::matches(CLibrary::functions[id].name, identifier)) {
+      ++id;
+    }
+    if (id == CLibrary::function_count) {
+      fail("Funcao de biblioteca desconhecida. Consulte clib.");
+      return 0;
+    }
+    const auto& function = CLibrary::functions[id];
+    CLibrary::Value args[3]{};
+    for (unsigned int i = 0; i < function.count && !error; ++i) {
+      if (i != 0) {
+        expect(',', "Esperado ',' entre argumentos.");
+      }
+      if (function.text_mask & (1u << i)) {
+        args[i].text = literal();
+        if (compiler && !error) {
+          compiler->emit_string(args[i].text);
+        }
+      } else {
+        args[i].number = expression();
+      }
+    }
+    expect(')', "Esperado ')' na chamada da biblioteca.");
+    if (error) {
+      return 0;
+    }
+    if (compiler) {
+      compiler->emit(ByteOp::library, id);
+    } else if (evaluating) {
+      uint32_t result = 0;
+      const char* message = library.call(terminal, id, args, result);
+      if (*message != '\0') {
+        fail(message);
+      }
+      return static_cast<int>(result);
+    }
+    return 0;
+  }
+
+  int evaluate(bool execute) {
+    evaluating = execute;
+    const int result = expression();
+    evaluating = false;
+    return result;
+  }
+
   int primary() {
     skip();
     if (take('(')) {
       const int value = expression();
       expect(')', "Esperado ')'.");
       return value;
+    }
+    if (take('\'')) {
+      if (*cursor == '\0' || *cursor == '\n' || *cursor == '\'') {
+        fail("Literal de caractere invalido.");
+        return 0;
+      }
+      uint32_t value = static_cast<uint8_t>(*cursor++);
+      if (value == '\\') {
+        switch (*cursor) {
+          case 'n': value = '\n'; break;
+          case 't': value = '\t'; break;
+          case 'r': value = '\r'; break;
+          case '0': value = '\0'; break;
+          case '\'': value = '\''; break;
+          case '\\': value = '\\'; break;
+          default: fail("Escape de caractere invalido."); return 0;
+        }
+        ++cursor;
+      }
+      if (*cursor != '\'') {
+        fail("Esperada aspa simples no fim do caractere.");
+        return 0;
+      }
+      ++cursor;
+      if (compiler) {
+        compiler->emit(ByteOp::push, value);
+      }
+      return static_cast<int>(value);
     }
     if (digit(*cursor)) {
       uint32_t value = 0;
@@ -163,7 +265,19 @@ class CProgram {
       }
       return static_cast<int>(value);
     }
-    const int index = variable(name());
+    const Name identifier = name();
+    if (take('(')) {
+      return function(identifier);
+    }
+    for (const auto& constant : CLibrary::constants) {
+      if (CLibrary::matches(constant.name, identifier)) {
+        if (compiler) {
+          compiler->emit(ByteOp::push, static_cast<uint32_t>(constant.value));
+        }
+        return constant.value;
+      }
+    }
+    const int index = variable(identifier);
     if (index < 0) {
       fail("Variavel nao declarada.");
       return 0;
@@ -252,7 +366,7 @@ class CProgram {
     return left;
   }
 
-  void declaration() {
+  void declaration(bool execute) {
     const Name identifier = name();
     if (error) {
       return;
@@ -262,7 +376,7 @@ class CProgram {
       return;
     }
     const bool initialized = take('=');
-    const int value = initialized ? expression() : 0;
+    const int value = initialized ? evaluate(execute) : 0;
     if (compiler && initialized) {
       compiler->emit(ByteOp::store, variable_count);
     }
@@ -327,7 +441,7 @@ class CProgram {
     int value = 0;
     if (conversions) {
       expect(',', "Informe o valor de %d.");
-      value = expression();
+      value = evaluate(execute);
     }
     expect(')', "Esperado ')' na chamada.");
     expect(';', "Esperado ';' apos a chamada.");
@@ -394,7 +508,7 @@ class CProgram {
     }
     if (word("if")) {
       expect('(', "Esperado '(' apos if.");
-      const int condition = expression();
+      const int condition = evaluate(execute);
       expect(')', "Esperado ')' apos if.");
       const unsigned int false_branch = compiler ? compiler->branch(ByteOp::zero) : 0;
       block(execute && condition != 0);
@@ -416,7 +530,7 @@ class CProgram {
       do {
         cursor = condition_start;
         expect('(', "Esperado '(' apos while.");
-        const int condition = expression();
+        const int condition = evaluate(execute);
         expect(')', "Esperado ')' apos while.");
         const bool iterate = !error && execute && condition != 0;
         if (iterate && !tick()) {
@@ -434,7 +548,7 @@ class CProgram {
         }
       } while (!error && !returned);
     } else if (word("return")) {
-      expression();
+      evaluate(execute);
       expect(';', "Esperado ';' apos return.");
       emit(ByteOp::drop);
       emit(ByteOp::stop);
@@ -446,13 +560,22 @@ class CProgram {
     } else if (word("puts")) {
       output(false, execute);
     } else {
-      const int index = variable(name());
+      const Name identifier = name();
+      if (take('(')) {
+        evaluating = execute;
+        function(identifier);
+        evaluating = false;
+        expect(';', "Esperado ';' apos a chamada.");
+        emit(ByteOp::drop);
+        return;
+      }
+      const int index = variable(identifier);
       if (index < 0) {
         fail("Variavel ou funcao desconhecida.");
         return;
       }
       expect('=', "Esperado '=' na atribuicao.");
-      const int value = expression();
+      const int value = evaluate(execute);
       expect(';', "Esperado ';' apos a atribuicao.");
       if (compiler) {
         compiler->emit(ByteOp::store, index);
@@ -467,17 +590,32 @@ class CProgram {
     variable_count = 0;
     steps = 0;
     returned = false;
-    if (take('#')) {
-      if (!word("include")) {
-        fail("Diretiva desconhecida.");
+    library = CLibrary{};
+    while (!error && take('#')) {
+      if (!word("include") || !take('<')) {
+        fail("Use #include <cabecalho.h>.");
         return;
       }
-      skip();
-      if (!prefix(cursor, "<stdio.h>")) {
-        fail("Cabecalho aceito: <stdio.h>.");
+      const char* start = cursor;
+      while (*cursor != '\0' && *cursor != '\n' && *cursor != '>') {
+        ++cursor;
+      }
+      if (*cursor != '>') {
+        fail("Esperado '>' apos o cabecalho.");
         return;
       }
-      cursor += 9;
+      const CLibrary::Text header{start, static_cast<unsigned int>(cursor++ - start)};
+      bool supported = false;
+      for (const auto& library_header : CLibrary::headers) {
+        if (CLibrary::matches(library_header.name, header)) {
+          supported = true;
+          break;
+        }
+      }
+      if (!supported) {
+        fail("Cabecalho indisponivel. Consulte clib.");
+        return;
+      }
     }
     if (!word("int") || !word("main") || !take('(')) {
       fail("Use int main(void) ou int main().");
@@ -486,8 +624,8 @@ class CProgram {
     word("void");
     expect(')', "Esperado ')' em main.");
     expect('{', "Esperado '{' em main.");
-    while (!error && word("int")) {
-      declaration();
+    while (!error && (word("int") || word("int32_t"))) {
+      declaration(execute);
     }
     while (!error && !take('}')) {
       statement(execute && !returned);
@@ -539,16 +677,68 @@ public:
     return true;
   }
 
-  static void show_library(GJTecOS& terminal) {
+  static void show_library(GJTecOS& terminal, const char* header) {
+    if (*header != '\0') {
+      unsigned int length = 0;
+      while (header[length] != '\0') {
+        ++length;
+      }
+      if (!CLibrary::list(terminal, {header, length})) {
+        terminal.printf("Biblioteca desconhecida. Use clib para ver os cabecalhos.\n");
+      }
+      return;
+    }
     terminal.printf("C interpretado: int main(void) ou int main().\n");
     terminal.printf("Declare ate 16 variaveis int no inicio de main.\n");
     terminal.printf("Use atribuicao, +, -, *, comparacoes e parenteses.\n");
     terminal.printf("if, else e while usam blocos entre chaves. return encerra main.\n");
     terminal.printf("puts(\"Texto\"); imprime uma linha.\n");
     terminal.printf("printf(\"Valor: %d\\n\", valor); aceita um %d e %%.\n");
-    terminal.printf("#include <stdio.h> e opcional. Comentarios // e /* */.\n");
+    terminal.printf("Cabecalhos internos (includes opcionais):\n");
+    unsigned int displayed = 0;
+    for (const auto& library_header : CLibrary::headers) {
+      terminal.printf(library_header.name);
+      terminal.printf(++displayed % 4 == 0 ? "\n" : "  ");
+    }
+    terminal.printf("\nUse clib <cabecalho.h> para ver as funcoes e constantes.\n");
+    terminal.printf("Funcoes de texto recebem literais entre aspas.\n");
+    terminal.printf("Exemplo: cexemplo biblioteca bibliotecas.c\n");
     terminal.printf("Edite com editar ola.c, salve e execute com c ola.c.\n");
     terminal.printf("Compile com cc ola.c ola.gje. Execute com exec ola.gje.\n");
+  }
+
+  static const char* library_example() {
+    return
+        "#include <stdio.h>\n"
+        "#include <stdlib.h>\n"
+        "#include <string.h>\n"
+        "#include <ctype.h>\n"
+        "#include <gjmath.h>\n"
+        "#include <stdbool.h>\n"
+        "#include <assert.h>\n"
+        "#include <stdint.h>\n"
+        "#include <limits.h>\n"
+        "int main(void) {\n"
+        "  int32_t n = atoi(\" -42x\");\n"
+        "  int len = strlen(\"a\\tb\");\n"
+        "  int r = 0;\n"
+        "  srand(17);\n"
+        "  r = rand();\n"
+        "  srand(17);\n"
+        "  assert(r == rand());\n"
+        "  assert(strncmp(\"abcd\", \"abce\", 3) == 0);\n"
+        "  assert(strcmp(\"abc\", \"abd\") < 0);\n"
+        "  assert(strnlen(\"abc\", 2) == 2);\n"
+        "  assert(isxdigit('f') == true);\n"
+        "  assert(INT_MAX == INT32_MAX);\n"
+        "  printf(\"abs: %d\\n\", abs(n));\n"
+        "  printf(\"strlen: %d\\n\", len);\n"
+        "  printf(\"mdc: %d\\n\", igcd(84, 18));\n"
+        "  printf(\"raiz: %d\\n\", isqrt(81));\n"
+        "  putchar(toupper('a'));\n"
+        "  putchar('\\n');\n"
+        "  return 0;\n"
+        "}\n";
   }
 
   static const char* example(bool count) {

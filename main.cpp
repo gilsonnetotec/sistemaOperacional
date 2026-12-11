@@ -43,6 +43,7 @@ struct Command {
   const char* syntax;
   const char* description;
   unsigned int arguments;
+  bool optional = false;
 };
 
 constexpr Command commands[] = {
@@ -63,8 +64,8 @@ constexpr Command commands[] = {
   {"asmlib", Action::assembly_library, "asmlib", "Mostra instrucoes e rotinas Assembly", 0},
   {"asmexemplo", Action::assembly_example, "asmexemplo <contagem|letras> <nome>", "Salva um exemplo", 2},
   {"c", Action::c, "c <nome>", "Executa um fonte C", 1},
-  {"clib", Action::c_library, "clib", "Mostra a sintaxe e as rotinas C", 0},
-  {"cexemplo", Action::c_example, "cexemplo <ola|contagem> <nome>", "Salva um exemplo C", 2},
+  {"clib", Action::c_library, "clib [cabecalho.h]", "Lista as bibliotecas C", 1, true},
+  {"cexemplo", Action::c_example, "cexemplo <ola|contagem|biblioteca> <nome>", "Salva um exemplo C", 2},
   {"cc", Action::compile_c, "cc <fonte> <saida.gje>", "Compila um fonte C", 2},
   {"as", Action::compile_asm, "as <fonte> <saida.gje>", "Compila um fonte Assembly", 2},
   {"exec", Action::run_executable, "exec <arquivo.gje>", "Roda um executavel", 1},
@@ -114,7 +115,7 @@ void show_help(GJTecOS& terminal) {
 void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
                  const Command& command, const char* name, const char* text) {
   if ((command.arguments == 0 && *name != '\0') ||
-      (command.arguments == 1 && (*name == '\0' || *text != '\0')) ||
+      (command.arguments == 1 && ((!command.optional && *name == '\0') || *text != '\0')) ||
       (command.arguments == 2 && (*name == '\0' || *text == '\0'))) {
     terminal.printf("Uso: ");
     terminal.printf(command.syntax);
@@ -140,7 +141,7 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
     case Action::read: fs.read(terminal, name); break;
     case Action::edit: TextEditor(terminal, fs).run(name); break;
     case Action::assembly_library: AssemblyProgram::show_library(terminal); break;
-    case Action::c_library: CProgram::show_library(terminal); break;
+    case Action::c_library: CProgram::show_library(terminal, name); break;
     case Action::c:
     case Action::assembly:
     case Action::run_executable: {
@@ -195,12 +196,14 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
       const char* program = nullptr;
       if (command.action == Action::assembly_example) {
         program = AssemblyProgram::example(name);
+      } else if (equals(name, "biblioteca")) {
+        program = CProgram::library_example();
       } else if (equals(name, "ola") || equals(name, "contagem")) {
         program = CProgram::example(equals(name, "contagem"));
       }
       if (!program) {
         terminal.printf(command.action == Action::c_example
-                            ? "Exemplos C disponiveis: ola e contagem.\n"
+                            ? "Exemplos C disponiveis: ola, contagem e biblioteca.\n"
                             : "Exemplos Assembly disponiveis: contagem e letras.\n");
         break;
       }
