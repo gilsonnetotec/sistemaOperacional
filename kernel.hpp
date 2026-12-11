@@ -30,7 +30,6 @@ class GJTecOS {
     void set_cursor(int x, int y);
     void highlight_cursor(int x, int y);
     void put_char(char c);
-    void read_line(char* line, unsigned int capacity);
     void clear_screen();
     void reboot_system();
     [[noreturn]] void shutdown_system();

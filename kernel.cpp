@@ -128,12 +128,16 @@ int GJTecOS::read_key(bool editor){
       if (scan == 0x1C) {
         return '\n';
       }
+      if (scan == 0x48) {
+        return Up;
+      }
+      if (scan == 0x50) {
+        return Down;
+      }
       if (editor) {
         switch (scan) {
           case 0x4B: return Left;
           case 0x4D: return Right;
-          case 0x48: return Up;
-          case 0x50: return Down;
           case 0x53: return Delete;
         }
       }
@@ -159,32 +163,6 @@ int GJTecOS::read_key(bool editor){
       if (key != '\0') {
         return key;
       }
-    }
-  }
-}
-
-void GJTecOS::read_line(char* line, unsigned int capacity){
-  if (capacity == 0) {
-    return;
-  }
-  unsigned int length = 0;
-  for (;;) {
-    const int key = read_key(false);
-    if (key == Escape) {
-      printf("\nReiniciando o sistema...\n");
-      reboot_system();
-    } else if (key == '\n') {
-      line[length] = '\0';
-      put_char('\n');
-      return;
-    } else if (key == '\b') {
-      if (length > 0) {
-        --length;
-        put_char('\b');
-      }
-    } else if (key >= ' ' && key <= '~' && length < capacity - 1) {
-      line[length++] = key;
-      put_char(key);
     }
   }
 }

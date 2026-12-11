@@ -1,6 +1,7 @@
 #include "text_editor.hpp"
 #include "assembly.hpp"
 #include "c_program.hpp"
+#include "console_input.hpp"
 
 namespace {
 
@@ -34,7 +35,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history };
 
 struct Command {
   const char* name;
@@ -67,6 +68,7 @@ constexpr Command commands[] = {
   {"cc", Action::compile_c, "cc <fonte> <saida.gje>", "Compila um fonte C", 2},
   {"as", Action::compile_asm, "as <fonte> <saida.gje>", "Compila um fonte Assembly", 2},
   {"exec", Action::run_executable, "exec <arquivo.gje>", "Roda um executavel", 1},
+  {"history", Action::history, "history", "Lista as ultimas 16 entradas da sessao", 0},
 };
 
 unsigned int text_length(const char* text) {
@@ -105,11 +107,12 @@ void show_help(GJTecOS& terminal) {
   terminal.printf("\n");
   terminal.printf("Digite 007 para exibir um numero. Exemplos em asmlib e clib.\n");
   terminal.printf("Console: Enter envia | Backspace apaga | Esc reinicia\n");
+  terminal.printf("Setas cima/baixo recuperam entradas | Tab completa comandos\n");
   terminal.printf("Editor: Setas movem | Ctrl+S salva | Ctrl+Q ou Esc sai\n");
 }
 
-void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
-                 const char* name, const char* text) {
+void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
+                 const Command& command, const char* name, const char* text) {
   if ((command.arguments == 0 && *name != '\0') ||
       (command.arguments == 1 && (*name == '\0' || *text != '\0')) ||
       (command.arguments == 2 && (*name == '\0' || *text == '\0'))) {
@@ -121,6 +124,7 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
 
   switch (command.action) {
     case Action::help: show_help(terminal); break;
+    case Action::history: console.print_history(); break;
     case Action::clear: terminal.clear_screen(); break;
     case Action::reboot:
       terminal.printf("Reiniciando o sistema...\n");
@@ -233,7 +237,8 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const Command& command,
 extern "C" void kmain(void*, unsigned int) {
   GJTecOS terminal;
   FileSystem fs;
-  char line[64];
+  ConsoleInput console(terminal);
+  char line[ConsoleInput::line_capacity];
 
   terminal.printf("GJ OS SISTEMA\n");
   terminal.printf(fs.has_disk() ? "Disco persistente conectado.\n"
@@ -241,8 +246,7 @@ extern "C" void kmain(void*, unsigned int) {
   terminal.printf("Digite ajuda para listar os comandos ou ESC para reiniciar.\n");
 
   for (;;) {
-    terminal.printf("> ");
-    terminal.read_line(line, sizeof(line));
+    console.read_line(line, commands);
 
     char* input = line;
     while (*input == ' ') {
@@ -259,6 +263,7 @@ extern "C" void kmain(void*, unsigned int) {
     if (*input == '\0') {
       continue;
     }
+    console.remember(input);
     if (is_number(input)) {
       terminal.printf("Numero recebido: ");
       terminal.printf(input);
@@ -276,7 +281,7 @@ extern "C" void kmain(void*, unsigned int) {
       }
     }
     if (match) {
-      run_command(terminal, fs, *match, name, content);
+      run_command(terminal, fs, console, *match, name, content);
     } else {
       terminal.printf("Comando desconhecido. Digite ajuda.\n");
     }
