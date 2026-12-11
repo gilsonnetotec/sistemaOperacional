@@ -2,7 +2,7 @@
 
 #include "kernel.hpp"
 
-// Primary IDE master, using LBA28 and one 512-byte sector per command.
+// Primary IDE channel. The master is the system disk; the slave is read-only to the kernel.
 class AtaDisk {
   static constexpr uint16_t data_port = 0x1F0;
   static constexpr uint16_t status_port = 0x1F7;
@@ -45,18 +45,29 @@ class AtaDisk {
     return false;
   }
 
-  static bool start(uint32_t lba, uint8_t command) {
+  static bool start(uint64_t lba, uint8_t command, bool external = false) {
+    const bool extended = lba > 0x0fffffffu;
+    if (lba >= (1ull << 48) || (extended && command != 0x20)) {
+      return false;
+    }
+    const uint8_t drive = external ? 0xF0 : 0xE0;
     out8(control_port, 0x02);
-    out8(0x1F6, 0xE0 | ((lba >> 24) & 0x0F));
+    out8(0x1F6, drive | (extended ? 0 : ((lba >> 24) & 0x0F)));
     delay();
     if (!wait(false, false)) {
       return false;
+    }
+    if (extended) {
+      out8(0x1F2, 0);
+      out8(0x1F3, lba >> 24);
+      out8(0x1F4, lba >> 32);
+      out8(0x1F5, lba >> 40);
     }
     out8(0x1F2, 1);
     out8(0x1F3, lba);
     out8(0x1F4, lba >> 8);
     out8(0x1F5, lba >> 16);
-    out8(status_port, command);
+    out8(status_port, extended ? 0x24 : command);
     delay();
     return wait(true);
   }
@@ -64,8 +75,9 @@ class AtaDisk {
 public:
   static constexpr unsigned int sector_size = 512;
 
-  static bool read(uint32_t lba, uint8_t* buffer) {
-    if (!start(lba, 0x20)) {
+private:
+  static bool read_sector(uint64_t lba, uint8_t* buffer, bool external) {
+    if (!start(lba, 0x20, external)) {
       return false;
     }
     for (unsigned int i = 0; i < sector_size; i += 2) {
@@ -76,6 +88,15 @@ public:
     }
     delay();
     return wait(false);
+  }
+
+public:
+  static bool read(uint32_t lba, uint8_t* buffer) {
+    return read_sector(lba, buffer, false);
+  }
+
+  static bool read_external(uint64_t lba, uint8_t* buffer) {
+    return read_sector(lba, buffer, true);
   }
 
   static bool write(uint32_t lba, const uint8_t* buffer) {

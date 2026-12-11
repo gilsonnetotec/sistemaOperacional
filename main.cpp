@@ -2,6 +2,7 @@
 #include "assembly.hpp"
 #include "c_program.hpp"
 #include "console_input.hpp"
+#include "external_fat.hpp"
 
 namespace {
 
@@ -35,7 +36,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read };
 
 struct Command {
   const char* name;
@@ -45,6 +46,7 @@ struct Command {
   unsigned int arguments;
   bool optional = false;
   PathArgument paths[2]{};
+  bool whole_argument = false;
 };
 
 constexpr Command commands[] = {
@@ -54,12 +56,12 @@ constexpr Command commands[] = {
   {"desligar", Action::shutdown, "desligar", "Desliga o sistema no QEMU", 0},
   {"ls", Action::list, "ls", "Lista o diretorio atual", 0},
   {"pwd", Action::pwd, "pwd", "Exibe o caminho atual", 0},
-  {"cd", Action::cd, "cd <nome|..|/>", "Entra em uma pasta, sobe ou volta a raiz", 1, false, {PathArgument::directory}},
-  {"mkdir", Action::mkdir, "mkdir <nome>", "Cria uma pasta no diretorio atual", 1},
+  {"cd", Action::cd, "cd <nome|..|/>", "Muda de pasta", 1, false, {PathArgument::directory}},
+  {"mkdir", Action::mkdir, "mkdir <nome>", "Cria uma pasta", 1},
   {"ler", Action::read, "ler <nome>", "Exibe o texto de um arquivo", 1, false, {PathArgument::file}},
-  {"touch", Action::touch, "touch <nome>", "Cria um arquivo vazio e preserva os existentes", 1, false, {PathArgument::file}},
+  {"touch", Action::touch, "touch <nome>", "Cria arquivo vazio", 1, false, {PathArgument::file}},
   {"escrever", Action::write, "escrever <nome> <texto>", "Cria ou sobrescreve um arquivo", 2, false, {PathArgument::file}},
-  {"editar", Action::edit, "editar <nome>", "Abre ou cria um texto de ate 1023 caracteres", 1, false, {PathArgument::file}},
+  {"editar", Action::edit, "editar <nome>", "Edita texto (ate 1023 caracteres)", 1, false, {PathArgument::file}},
   {"rm", Action::rm, "rm <nome>", "Remove um arquivo do diretorio atual", 1, false, {PathArgument::file}},
   {"asm", Action::assembly, "asm <nome>", "Executa um fonte Assembly", 1, false, {PathArgument::file}},
   {"asmlib", Action::assembly_library, "asmlib", "Mostra instrucoes e rotinas Assembly", 0},
@@ -70,7 +72,9 @@ constexpr Command commands[] = {
   {"cc", Action::compile_c, "cc <fonte> <saida.gje>", "Compila um fonte C", 2, false, {PathArgument::file, PathArgument::file}},
   {"as", Action::compile_asm, "as <fonte> <saida.gje>", "Compila um fonte Assembly", 2, false, {PathArgument::file, PathArgument::file}},
   {"exec", Action::run_executable, "exec <arquivo.gje>", "Roda um executavel", 1, false, {PathArgument::file}},
-  {"history", Action::history, "history", "Lista as ultimas 16 entradas da sessao", 0},
+  {"history", Action::history, "history", "Lista 16 entradas da sessao", 0},
+  {"extls", Action::external_list, "extls [caminho]", "Lista pasta externa", 1, true, {}, true},
+  {"extler", Action::external_read, "extler <caminho>", "Le texto externo", 1, false, {}, true},
 };
 
 unsigned int text_length(const char* text) {
@@ -107,10 +111,10 @@ void show_help(GJTecOS& terminal) {
     column += width;
   }
   terminal.printf("\n");
-  terminal.printf("Digite 007 para exibir um numero. Exemplos em asmlib e clib.\n");
-  terminal.printf("Console: Enter envia | Backspace apaga | Esc reinicia\n");
+  terminal.printf("007 exibe um numero | Enter envia | Backspace apaga | Esc reinicia\n");
   terminal.printf("Setas cima/baixo: historico | Tab: comandos, arquivos e pastas\n");
   terminal.printf("Editor: Setas movem | Ctrl+S salva | Ctrl+Q ou Esc sai\n");
+  terminal.printf("Leitura externa: Enter continua | Esc sai da paginacao\n");
 }
 
 void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
@@ -127,6 +131,19 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
   switch (command.action) {
     case Action::help: show_help(terminal); break;
     case Action::history: console.print_history(); break;
+    case Action::external_list:
+    case Action::external_read: {
+      ExternalFat external;
+      const char* error = external.mount();
+      if (*error != '\0') {
+        terminal.printf(error);
+      } else if (command.action == Action::external_list) {
+        external.list(terminal, name);
+      } else {
+        external.show_file(terminal, name);
+      }
+      break;
+    }
     case Action::clear: terminal.clear_screen(); break;
     case Action::reboot:
       terminal.printf("Reiniciando o sistema...\n");
@@ -278,7 +295,6 @@ extern "C" void kmain(void*, unsigned int) {
     }
 
     char* name = next_argument(input);
-    char* content = next_argument(name);
     const Command* match = nullptr;
     for (const Command& command : commands) {
       if (equals(input, command.name)) {
@@ -287,6 +303,7 @@ extern "C" void kmain(void*, unsigned int) {
       }
     }
     if (match) {
+      char* content = match->whole_argument ? name + text_length(name) : next_argument(name);
       run_command(terminal, fs, console, *match, name, content);
     } else {
       terminal.printf("Comando desconhecido. Digite ajuda.\n");

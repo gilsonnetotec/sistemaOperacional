@@ -6,7 +6,7 @@ enum class PathArgument { none, file, directory };
 
 class ConsoleInput {
 public:
-  static constexpr unsigned int line_capacity = 64;
+  static constexpr unsigned int line_capacity = 512;
 
 private:
   static constexpr unsigned int history_capacity = 16;

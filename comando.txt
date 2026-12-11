@@ -1,6 +1,17 @@
 # Inicialização com os arquivos persistentes
 ./iniciar.sh
 
+# Anexa um pendrive ou HD externo já montado no Linux
+./iniciar.sh "/media/tec/NOME_DO_VOLUME"
+
+# Anexa uma imagem de disco FAT sem modificar o arquivo original
+./iniciar.sh --imagem volume.raw
+
+# No console do GJ-TEC-OS
+# extls                         lista a raiz do volume
+# extls /Documentos             lista uma pasta
+# extler /Documentos/Notas.txt  exibe texto de um arquivo
+
 # Inicialização de teste sem disco, conforme AGENTS.md
 qemu-system-x86_64 -kernel gj-tec-os.bin
 
