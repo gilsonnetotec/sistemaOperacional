@@ -44,6 +44,7 @@ struct Command {
   const char* description;
   unsigned int arguments;
   bool optional = false;
+  PathArgument paths[2]{};
 };
 
 constexpr Command commands[] = {
@@ -53,22 +54,22 @@ constexpr Command commands[] = {
   {"desligar", Action::shutdown, "desligar", "Desliga o sistema no QEMU", 0},
   {"ls", Action::list, "ls", "Lista o diretorio atual", 0},
   {"pwd", Action::pwd, "pwd", "Exibe o caminho atual", 0},
-  {"cd", Action::cd, "cd <nome|..|/>", "Entra em uma pasta, sobe ou volta a raiz", 1},
+  {"cd", Action::cd, "cd <nome|..|/>", "Entra em uma pasta, sobe ou volta a raiz", 1, false, {PathArgument::directory}},
   {"mkdir", Action::mkdir, "mkdir <nome>", "Cria uma pasta no diretorio atual", 1},
-  {"ler", Action::read, "ler <nome>", "Exibe o texto de um arquivo", 1},
-  {"touch", Action::touch, "touch <nome>", "Cria um arquivo vazio e preserva os existentes", 1},
-  {"escrever", Action::write, "escrever <nome> <texto>", "Cria ou sobrescreve um arquivo", 2},
-  {"editar", Action::edit, "editar <nome>", "Abre ou cria um texto de ate 1023 caracteres", 1},
-  {"rm", Action::rm, "rm <nome>", "Remove um arquivo do diretorio atual", 1},
-  {"asm", Action::assembly, "asm <nome>", "Executa um fonte Assembly", 1},
+  {"ler", Action::read, "ler <nome>", "Exibe o texto de um arquivo", 1, false, {PathArgument::file}},
+  {"touch", Action::touch, "touch <nome>", "Cria um arquivo vazio e preserva os existentes", 1, false, {PathArgument::file}},
+  {"escrever", Action::write, "escrever <nome> <texto>", "Cria ou sobrescreve um arquivo", 2, false, {PathArgument::file}},
+  {"editar", Action::edit, "editar <nome>", "Abre ou cria um texto de ate 1023 caracteres", 1, false, {PathArgument::file}},
+  {"rm", Action::rm, "rm <nome>", "Remove um arquivo do diretorio atual", 1, false, {PathArgument::file}},
+  {"asm", Action::assembly, "asm <nome>", "Executa um fonte Assembly", 1, false, {PathArgument::file}},
   {"asmlib", Action::assembly_library, "asmlib", "Mostra instrucoes e rotinas Assembly", 0},
   {"asmexemplo", Action::assembly_example, "asmexemplo <contagem|letras> <nome>", "Salva um exemplo", 2},
-  {"c", Action::c, "c <nome>", "Executa um fonte C", 1},
+  {"c", Action::c, "c <nome>", "Executa um fonte C", 1, false, {PathArgument::file}},
   {"clib", Action::c_library, "clib [cabecalho.h]", "Lista as bibliotecas C", 1, true},
   {"cexemplo", Action::c_example, "cexemplo <ola|contagem|biblioteca> <nome>", "Salva um exemplo C", 2},
-  {"cc", Action::compile_c, "cc <fonte> <saida.gje>", "Compila um fonte C", 2},
-  {"as", Action::compile_asm, "as <fonte> <saida.gje>", "Compila um fonte Assembly", 2},
-  {"exec", Action::run_executable, "exec <arquivo.gje>", "Roda um executavel", 1},
+  {"cc", Action::compile_c, "cc <fonte> <saida.gje>", "Compila um fonte C", 2, false, {PathArgument::file, PathArgument::file}},
+  {"as", Action::compile_asm, "as <fonte> <saida.gje>", "Compila um fonte Assembly", 2, false, {PathArgument::file, PathArgument::file}},
+  {"exec", Action::run_executable, "exec <arquivo.gje>", "Roda um executavel", 1, false, {PathArgument::file}},
   {"history", Action::history, "history", "Lista as ultimas 16 entradas da sessao", 0},
 };
 
@@ -108,7 +109,7 @@ void show_help(GJTecOS& terminal) {
   terminal.printf("\n");
   terminal.printf("Digite 007 para exibir um numero. Exemplos em asmlib e clib.\n");
   terminal.printf("Console: Enter envia | Backspace apaga | Esc reinicia\n");
-  terminal.printf("Setas cima/baixo recuperam entradas | Tab completa comandos\n");
+  terminal.printf("Setas cima/baixo: historico | Tab: comandos, arquivos e pastas\n");
   terminal.printf("Editor: Setas movem | Ctrl+S salva | Ctrl+Q ou Esc sai\n");
 }
 
@@ -240,7 +241,7 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
 extern "C" void kmain(void*, unsigned int) {
   GJTecOS terminal;
   FileSystem fs;
-  ConsoleInput console(terminal);
+  ConsoleInput console(terminal, fs);
   char line[ConsoleInput::line_capacity];
 
   terminal.printf("GJ OS SISTEMA\n");

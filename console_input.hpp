@@ -1,6 +1,8 @@
 #pragma once
 
-#include "kernel.hpp"
+#include "filesystem.hpp"
+
+enum class PathArgument { none, file, directory };
 
 class ConsoleInput {
 public:
@@ -13,6 +15,7 @@ private:
   };
 
   GJTecOS& terminal;
+  const FileSystem& filesystem;
   Line history[history_capacity]{};
   unsigned int oldest = 0;
   unsigned int count = 0;
@@ -46,45 +49,43 @@ private:
     terminal.printf(line);
   }
 
-  template<typename Command, unsigned int Size>
-  void complete(char* line, unsigned int& length, const Command (&commands)[Size]) {
-    for (unsigned int i = 0; i < length; ++i) {
-      if (line[i] == ' ') {
-        return;
-      }
-    }
-
-    const Command* first = nullptr;
+  template<typename Collect>
+  void complete_candidates(char* line, unsigned int& length, unsigned int start, Collect collect) {
+    const char* prefix = line + start;
+    const unsigned int prefix_length = length - start;
+    const char* first = nullptr;
+    bool trailing_space = false;
     unsigned int matches = 0;
     unsigned int common = 0;
-    for (const Command& command : commands) {
-      if (!starts_with(command.name, line)) {
-        continue;
+
+    collect([&](const char* name, bool, bool append_space) {
+      if (!starts_with(name, prefix)) {
+        return;
       }
       if (!first) {
-        first = &command;
-        while (command.name[common] != '\0') {
+        first = name;
+        trailing_space = append_space;
+        while (name[common] != '\0') {
           ++common;
         }
       } else {
-        unsigned int i = length;
-        while (i < common && first->name[i] == command.name[i]) {
+        unsigned int i = prefix_length;
+        while (i < common && first[i] == name[i]) {
           ++i;
         }
         common = i;
       }
       ++matches;
-    }
+    });
     if (matches == 0) {
       return;
     }
-    if (matches == 1 || common > length) {
-      while (length < common && length < line_capacity - 1) {
-        const char next = first->name[length];
-        line[length++] = next;
-        terminal.put_char(next);
+    if (matches == 1 || common > prefix_length) {
+      for (unsigned int i = prefix_length; i < common && length < line_capacity - 1; ++i) {
+        line[length++] = first[i];
+        terminal.put_char(first[i]);
       }
-      if (matches == 1 && first->arguments != 0 && length < line_capacity - 1) {
+      if (matches == 1 && trailing_space && length < line_capacity - 1) {
         line[length++] = ' ';
         terminal.put_char(' ');
       }
@@ -93,18 +94,94 @@ private:
     }
 
     terminal.put_char('\n');
-    for (const Command& command : commands) {
-      if (starts_with(command.name, line)) {
-        terminal.printf(command.name);
-        terminal.printf("  ");
+    unsigned int column = 0;
+    collect([&](const char* name, bool directory, bool) {
+      if (!starts_with(name, prefix)) {
+        return;
       }
-    }
+      unsigned int width = directory ? 1 : 0;
+      for (const char* character = name; *character != '\0'; ++character) {
+        ++width;
+      }
+      if (column + width + 2 >= 80) {
+        terminal.put_char('\n');
+        column = 0;
+      }
+      terminal.printf(name);
+      terminal.printf(directory ? "/  " : "  ");
+      column += width + 2;
+    });
     terminal.printf("\n> ");
     terminal.printf(line);
   }
 
+  template<typename Command, unsigned int Size>
+  void complete(char* line, unsigned int& length, const Command (&commands)[Size]) {
+    unsigned int start = 0;
+    while (line[start] == ' ') {
+      ++start;
+    }
+    unsigned int end = start;
+    while (line[end] != '\0' && line[end] != ' ') {
+      ++end;
+    }
+    if (end == length) {
+      complete_candidates(line, length, start, [&](auto visit) {
+        for (const Command& command : commands) {
+          visit(command.name, false, command.arguments != 0);
+        }
+      });
+      return;
+    }
+
+    const Command* match = nullptr;
+    for (const Command& command : commands) {
+      unsigned int i = 0;
+      while (start + i < end && command.name[i] == line[start + i]) {
+        ++i;
+      }
+      if (start + i == end && command.name[i] == '\0') {
+        match = &command;
+        break;
+      }
+    }
+    if (!match) {
+      return;
+    }
+
+    unsigned int argument = 0;
+    start = end;
+    for (;;) {
+      while (line[start] == ' ') {
+        ++start;
+      }
+      end = start;
+      while (line[end] != '\0' && line[end] != ' ') {
+        ++end;
+      }
+      if (end == length) {
+        break;
+      }
+      start = end;
+      ++argument;
+    }
+    if (argument >= match->arguments || argument >= 2 ||
+        match->paths[argument] == PathArgument::none) {
+      return;
+    }
+    const bool directories = match->paths[argument] == PathArgument::directory;
+    complete_candidates(line, length, start, [&](auto visit) {
+      filesystem.visit_current_directory([&](const char* name, bool directory) {
+        if (directory == directories) {
+          visit(name, directory, argument + 1 < match->arguments);
+        }
+      });
+    });
+  }
+
 public:
-  explicit ConsoleInput(GJTecOS& terminal) : terminal(terminal) {}
+  ConsoleInput(GJTecOS& terminal, const FileSystem& filesystem)
+      : terminal(terminal), filesystem(filesystem) {}
 
   void remember(const char* line) {
     if (*line == '\0') {

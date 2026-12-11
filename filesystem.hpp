@@ -282,15 +282,22 @@ public:
     terminal.printf("\n");
   }
 
-  void list(GJTecOS& terminal) const {
-    bool empty = true;
+  template<typename Visitor>
+  void visit_current_directory(Visitor visit) const {
     for (unsigned int i = 1; i < count; ++i) {
       if (entries[i].parent == current) {
-        terminal.printf(entries[i].name);
-        terminal.printf(entries[i].directory ? "/\n" : "\n");
-        empty = false;
+        visit(entries[i].name, entries[i].directory != 0);
       }
     }
+  }
+
+  void list(GJTecOS& terminal) const {
+    bool empty = true;
+    visit_current_directory([&](const char* name, bool directory) {
+      terminal.printf(name);
+      terminal.printf(directory ? "/\n" : "\n");
+      empty = false;
+    });
     if (empty) {
       terminal.printf("Diretorio vazio.\n");
     }
