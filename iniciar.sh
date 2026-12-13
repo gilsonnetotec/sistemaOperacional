@@ -18,6 +18,8 @@ if [ ! -f gj-tec-os-dados.img ]; then
 fi
 
 set -- -kernel gj-tec-os.bin \
+    -machine pc,pcspk-audiodev=gjtec-speaker \
+    -audiodev "${GJTEC_AUDIO_BACKEND:-sdl},id=gjtec-speaker" \
     -drive file=gj-tec-os-dados.img,format=raw,if=ide,index=0 \
     -name 'GJ-TEC-OS com disco'
 

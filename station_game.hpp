@@ -1,6 +1,7 @@
 #pragma once
 
 #include "graphics.hpp"
+#include "pc_speaker.hpp"
 
 // Estacao Zero, a turn-based first-person maze.
 class StationGame {
@@ -152,10 +153,27 @@ public:
         default: continue;
       }
       const Hit threat = cast(0);
-      if (threat.drone && threat.depth < 3 * tile) {
+      const bool took_damage = threat.drone && threat.depth < 3 * tile;
+      if (took_damage) {
         --health;
       }
       draw(gfx, key == ' ');
+      if (key == ' ') {
+        PcSpeaker::tone(440, 45);
+        PcSpeaker::tone(220, 65);
+      }
+      if (took_damage) {
+        PcSpeaker::tone(165, 90);
+      }
+    }
+    if (remaining == 0) {
+      PcSpeaker::tone(523, 85);
+      PcSpeaker::tone(659, 85);
+      PcSpeaker::tone(784, 150);
+    } else if (health == 0) {
+      PcSpeaker::tone(330, 100);
+      PcSpeaker::tone(247, 100);
+      PcSpeaker::tone(165, 170);
     }
     gfx.end();
     terminal.printf(remaining == 0 ? "Estacao segura. Voce venceu!\n" :
