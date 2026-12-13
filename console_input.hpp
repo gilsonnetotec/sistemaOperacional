@@ -2,7 +2,7 @@
 
 #include "filesystem.hpp"
 
-enum class PathArgument { none, file, directory };
+enum class PathArgument { none, file, directory, entry };
 
 class ConsoleInput {
 public:
@@ -172,7 +172,7 @@ private:
     const bool directories = match->paths[argument] == PathArgument::directory;
     complete_candidates(line, length, start, [&](auto visit) {
       filesystem.visit_current_directory([&](const char* name, bool directory) {
-        if (directory == directories) {
+        if (match->paths[argument] == PathArgument::entry || directory == directories) {
           visit(name, directory, argument + 1 < match->arguments);
         }
       });

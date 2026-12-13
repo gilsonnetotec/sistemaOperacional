@@ -200,9 +200,9 @@ private:
     return true;
   }
 
-  int find(const char* name) const {
+  int find_in(int parent, const char* name) const {
     for (unsigned int i = 1; i < count; ++i) {
-      if (entries[i].parent != current) {
+      if (entries[i].parent != parent) {
         continue;
       }
       unsigned int n = 0;
@@ -214,6 +214,111 @@ private:
       }
     }
     return -1;
+  }
+
+  int find(const char* name) const {
+    return find_in(current, name);
+  }
+
+  // A missing final component may identify a new name in an existing directory.
+  int resolve_path(const char* path, char* new_name = nullptr) const {
+    bool root_prefix = *path == '/';
+    int index = root_prefix ? 0 : current;
+    while (*path == '/') {
+      ++path;
+    }
+    while (*path) {
+      char name[name_capacity];
+      unsigned int length = 0;
+      while (*path && *path != '/') {
+        if (length == name_capacity - 1) {
+          return -1;
+        }
+        name[length++] = *path++;
+      }
+      name[length] = '\0';
+      const bool slash = *path == '/';
+      while (*path == '/') {
+        ++path;
+      }
+      const bool root_alias = root_prefix && length == 4 &&
+          name[0] == 'r' && name[1] == 'a' && name[2] == 'i' && name[3] == 'z';
+      if (length == 2 && name[0] == '.' && name[1] == '.') {
+        index = index == 0 ? 0 : entries[index].parent;
+      } else if (!root_alias && !(length == 1 && name[0] == '.')) {
+        const int child = find_in(index, name);
+        if (child < 0) {
+          if (new_name && !slash && valid_name(name)) {
+            copy(new_name, name_capacity, name);
+            return index;
+          }
+          return -1;
+        }
+        index = child;
+      }
+      root_prefix = false;
+      if (slash && !entries[index].directory) {
+        return -1;
+      }
+    }
+    return index;
+  }
+
+  const char* copy_tree(int source, int parent, const char* name) {
+    const unsigned int previous_count = count;
+    int copies[max_entries]{};
+    for (unsigned int i = source; i < previous_count; ++i) {
+      const bool is_root = i == static_cast<unsigned int>(source);
+      if (!is_root && !copies[entries[i].parent]) {
+        continue;
+      }
+      if (count == max_entries) {
+        count = previous_count;
+        return "Espaco insuficiente para copiar.\n";
+      }
+      copies[i] = count;
+      entries[count] = entries[i];
+      entries[count].parent = is_root ? parent : copies[entries[i].parent];
+      ++count;
+    }
+    copy(entries[previous_count].name, name_capacity, name);
+    if (!save()) {
+      count = previous_count;
+      return "Falha ao salvar no disco.\n";
+    }
+    return "";
+  }
+
+  const char* move_tree(int source, int parent, const char* name) {
+    Entry previous[max_entries];
+    for (unsigned int i = 0; i < count; ++i) {
+      previous[i] = entries[i];
+    }
+
+    // Keep parents ahead of their children in the on-disk format.
+    int indices[max_entries]{};
+    unsigned int next = 1;
+    while (next < count) {
+      for (unsigned int i = 1; i < count; ++i) {
+        const int old_parent = i == static_cast<unsigned int>(source) ? parent : previous[i].parent;
+        if (indices[i] || (old_parent != 0 && !indices[old_parent])) {
+          continue;
+        }
+        indices[i] = next;
+        entries[next] = previous[i];
+        entries[next].parent = indices[old_parent];
+        ++next;
+      }
+    }
+    copy(entries[indices[source]].name, name_capacity, name);
+    if (!save()) {
+      for (unsigned int i = 0; i < count; ++i) {
+        entries[i] = previous[i];
+      }
+      return "Falha ao salvar no disco.\n";
+    }
+    current = indices[current];
+    return "";
   }
 
   void print_path(GJTecOS& terminal, int index) const {
@@ -268,6 +373,33 @@ public:
 
   bool has_disk() const {
     return persistent;
+  }
+
+  const char* transfer(const char* from, const char* to, bool move) {
+    const int source = resolve_path(from);
+    if (source <= 0) {
+      return source == 0 ? "A raiz nao pode ser copiada ou movida.\n" : "Origem inexistente.\n";
+    }
+    char name[name_capacity]{};
+    const int parent = resolve_path(to, name);
+    if (parent < 0) {
+      return "Caminho de destino invalido.\n";
+    }
+    if (*name == '\0') {
+      if (!entries[parent].directory) {
+        return "Ja existe uma entrada no destino.\n";
+      }
+      copy(name, name_capacity, entries[source].name);
+    }
+    for (int ancestor = parent; ancestor != 0; ancestor = entries[ancestor].parent) {
+      if (ancestor == source) {
+        return "O destino fica dentro da origem.\n";
+      }
+    }
+    if (find_in(parent, name) >= 0) {
+      return "Ja existe uma entrada no destino.\n";
+    }
+    return move ? move_tree(source, parent, name) : copy_tree(source, parent, name);
   }
 
   void pwd(GJTecOS& terminal) const {

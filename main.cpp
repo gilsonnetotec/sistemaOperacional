@@ -38,7 +38,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime, graphics_example };
+enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime, graphics_example, copy_entry, move_entry };
 
 struct Command {
   const char* name;
@@ -81,8 +81,10 @@ constexpr Command commands[] = {
   {"cxx", Action::compile_cpp, "cxx <fonte> <saida.gje>", "Compila C++", 2, false, {PathArgument::file, PathArgument::file}},
   {"cpplib", Action::cpp_library, "cpplib [cabecalho]", "Lista bibliotecas C++", 1, true},
   {"cppexemplo", Action::cpp_example, "cppexemplo <nome>", "Salva exemplo C++", 1},
-  {"runtime", Action::runtime, "runtime", "Testa o heap e as excecoes nativas", 0},
+  {"runtime", Action::runtime, "runtime", "Testa heap e excecoes", 0},
   {"gfxdemo", Action::graphics_example, "gfxdemo <c|cpp|asm> <nome>", "Salva demo grafica", 2},
+  {"cp", Action::copy_entry, "cp <origem> <alvo>", "Copia arq/pasta", 2, false, {PathArgument::entry, PathArgument::entry}},
+  {"mv", Action::move_entry, "mv <origem> <alvo>", "Move arq/pasta", 2, false, {PathArgument::entry, PathArgument::entry}},
 };
 
 unsigned int text_length(const char* text) {
@@ -210,6 +212,13 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
     case Action::pwd: fs.pwd(terminal); break;
     case Action::cd: terminal.printf(fs.change_directory(name)); break;
     case Action::mkdir: terminal.printf(fs.make_directory(name)); break;
+    case Action::copy_entry:
+    case Action::move_entry: {
+      const bool move = command.action == Action::move_entry;
+      const char* error = fs.transfer(name, text, move);
+      terminal.printf(*error ? error : (move ? "Movido.\n" : "Copiado.\n"));
+      break;
+    }
     case Action::read: fs.read(terminal, name); break;
     case Action::edit: TextEditor(terminal, fs).run(name); break;
     case Action::assembly_library: AssemblyProgram::show_library(terminal, name); break;
