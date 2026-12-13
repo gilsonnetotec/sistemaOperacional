@@ -2,6 +2,7 @@
 
 #include "c_library.hpp"
 #include "hardware_info.hpp"
+#include "station_game.hpp"
 
 enum class ByteOp : char {
   push = 'p', load = 'l', store = 's', drop = 'd',
@@ -12,7 +13,8 @@ enum class ByteOp : char {
   jump = 'j', zero = 'z', nonzero = 'n',
   print_signed = 'i', print_unsigned = 'u', print_ascii = 'a',
   character = 'c', stop = 'x', string = 't', library = 'f',
-  try_begin = 'h', try_end = 'e', raise = 'r', hardware_info = 'H'
+  try_begin = 'h', try_end = 'e', raise = 'r', hardware_info = 'H',
+  station_game = 'J'
 };
 
 class Bytecode {
@@ -121,6 +123,7 @@ class Bytecode {
       case ByteOp::bit_and: case ByteOp::bit_or: case ByteOp::bit_xor:
       case ByteOp::try_end: case ByteOp::raise: case ByteOp::stop:
       case ByteOp::hardware_info:
+      case ByteOp::station_game:
         return true;
     }
     return false;
@@ -301,6 +304,8 @@ public:
       }
       if (op == ByteOp::hardware_info) {
         show_hardware(terminal, filesystem);
+      } else if (op == ByteOp::station_game) {
+        StationGame().play(terminal);
       } else if (op == ByteOp::try_begin) {
         if (handler_count == handler_limit || depth == stack_limit) {
           return "\nLimite de tratadores de excecao atingido.\n";

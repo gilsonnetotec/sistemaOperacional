@@ -164,7 +164,7 @@ void show_help(GJTecOS& terminal) {
     column += width;
   }
   terminal.printf("\n");
-  terminal.printf("Inicializacao: .gje em /raiz/inicializacao (hardware.gje: CPU e RAM).\n");
+  terminal.printf("Boot: inicializacao/*.gje (hardware.gje) | cd jogos, exec estacao.gje\n");
   terminal.printf("007 exibe um numero | Enter envia | Backspace apaga | Esc reinicia\n");
   terminal.printf("Setas cima/baixo: historico | Tab: comandos, arquivos e pastas\n");
   terminal.printf("Editor: setas, Ctrl+S, Ctrl+Q/Esc | Leitura externa: Enter/Esc\n");
@@ -342,12 +342,19 @@ extern "C" void kmain(void* multiboot_info, unsigned int multiboot_magic) {
   terminal.printf(fs.has_disk() ? "Disco persistente conectado.\n"
                                 : "Disco indisponivel. Inicie com ./iniciar.sh para salvar arquivos.\n");
   run_startup_programs(terminal, fs);
-  if (!fs.directory_exists("jogos")) {
-    const char* error = fs.make_directory("jogos");
-    if (*error != '\0') {
-      terminal.printf("Pasta jogos: ");
-      terminal.printf(error);
-    }
+  const char* games_error = fs.directory_exists("jogos") ? "" : fs.make_directory("jogos");
+  if (*games_error == '\0') {
+    fs.change_directory("jogos");
+    char game_program[16];
+    Bytecode game(game_program, sizeof(game_program));
+    game.emit(ByteOp::station_game);
+    game.emit(ByteOp::stop);
+    games_error = fs.install_default_program("estacao.gje", game_program);
+    fs.change_directory("/");
+  }
+  if (*games_error != '\0') {
+    terminal.printf("Pasta jogos: ");
+    terminal.printf(games_error);
   }
   terminal.printf("Digite ajuda para listar os comandos ou ESC para reiniciar.\n");
 
