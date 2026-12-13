@@ -96,7 +96,52 @@ unsigned int text_length(const char* text) {
 bool executable_name(const char* name) {
   const unsigned int length = text_length(name);
   return length > 4 && equals(name + length - 4, ".gje") &&
-         length <= 23;
+         length < FileSystem::name_capacity;
+}
+
+void run_executable(GJTecOS& terminal, FileSystem& fs, const char* name) {
+  char program[FileSystem::text_capacity];
+  const char* error = fs.read_program(name, program);
+  terminal.printf(*error != '\0' ? error : Bytecode::execute(terminal, fs, program));
+}
+
+void run_startup_programs(GJTecOS& terminal, FileSystem& fs) {
+  constexpr char directory[] = "inicializacao";
+  if (!fs.directory_exists(directory)) {
+    const char* error = fs.make_directory(directory);
+    if (*error != '\0') {
+      terminal.printf("Pasta de inicializacao: ");
+      terminal.printf(error);
+      return;
+    }
+  }
+  fs.change_directory(directory);
+
+  char hardware_program[16];
+  Bytecode hardware(hardware_program, sizeof(hardware_program));
+  hardware.emit(ByteOp::hardware_info);
+  hardware.emit(ByteOp::stop);
+  terminal.printf(fs.install_default_program("hardware.gje", hardware_program));
+
+  // Programs can modify this directory, so collect the names before running them.
+  char names[FileSystem::max_entries][FileSystem::name_capacity];
+  unsigned int count = 0;
+  fs.visit_current_directory([&](const char* name, bool is_directory) {
+    if (!is_directory && executable_name(name)) {
+      const unsigned int length = text_length(name);
+      for (unsigned int i = 0; i <= length; ++i) {
+        names[count][i] = name[i];
+      }
+      ++count;
+    }
+  });
+  for (unsigned int i = 0; i < count; ++i) {
+    terminal.printf("Inicializando ");
+    terminal.printf(names[i]);
+    terminal.printf("\n");
+    run_executable(terminal, fs, names[i]);
+  }
+  fs.change_directory("/");
 }
 
 void show_help(GJTecOS& terminal) {
@@ -119,6 +164,7 @@ void show_help(GJTecOS& terminal) {
     column += width;
   }
   terminal.printf("\n");
+  terminal.printf("Inicializacao: .gje em /raiz/inicializacao (hardware.gje: CPU e RAM).\n");
   terminal.printf("007 exibe um numero | Enter envia | Backspace apaga | Esc reinicia\n");
   terminal.printf("Setas cima/baixo: historico | Tab: comandos, arquivos e pastas\n");
   terminal.printf("Editor: setas, Ctrl+S, Ctrl+Q/Esc | Leitura externa: Enter/Esc\n");
@@ -171,16 +217,14 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
     case Action::cpp_library:
       CppLibrary::show(terminal, {name, text_length(name)});
       break;
+    case Action::run_executable: run_executable(terminal, fs, name); break;
     case Action::cpp:
     case Action::c:
-    case Action::assembly:
-    case Action::run_executable: {
+    case Action::assembly: {
       char source[FileSystem::text_capacity];
       const char* error = fs.read_program(name, source);
       if (*error != '\0') {
         terminal.printf(error);
-      } else if (command.action == Action::run_executable) {
-        terminal.printf(Bytecode::execute(terminal, fs, source));
       } else if (command.action == Action::c || command.action == Action::cpp) {
         CProgram(terminal, command.action == Action::cpp, &fs).run(source);
       } else {
@@ -285,7 +329,8 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
 
 static_assert(sizeof(void*) == 8, "O kernel requer compilacao em 64 bits.");
 
-extern "C" void kmain(void*, unsigned int) {
+extern "C" void kmain(void* multiboot_info, unsigned int multiboot_magic) {
+  HardwareInfo::read_boot_memory(multiboot_info, multiboot_magic);
   install_cpu_fault_handlers();
   runtime_init();
   GJTecOS terminal;
@@ -296,6 +341,7 @@ extern "C" void kmain(void*, unsigned int) {
   terminal.printf("GJ OS SISTEMA\n");
   terminal.printf(fs.has_disk() ? "Disco persistente conectado.\n"
                                 : "Disco indisponivel. Inicie com ./iniciar.sh para salvar arquivos.\n");
+  run_startup_programs(terminal, fs);
   terminal.printf("Digite ajuda para listar os comandos ou ESC para reiniciar.\n");
 
   for (;;) {

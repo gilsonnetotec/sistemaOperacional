@@ -1,6 +1,7 @@
 #pragma once
 
 #include "c_library.hpp"
+#include "hardware_info.hpp"
 
 enum class ByteOp : char {
   push = 'p', load = 'l', store = 's', drop = 'd',
@@ -11,7 +12,7 @@ enum class ByteOp : char {
   jump = 'j', zero = 'z', nonzero = 'n',
   print_signed = 'i', print_unsigned = 'u', print_ascii = 'a',
   character = 'c', stop = 'x', string = 't', library = 'f',
-  try_begin = 'h', try_end = 'e', raise = 'r'
+  try_begin = 'h', try_end = 'e', raise = 'r', hardware_info = 'H'
 };
 
 class Bytecode {
@@ -119,6 +120,7 @@ class Bytecode {
       case ByteOp::div: case ByteOp::rem:
       case ByteOp::bit_and: case ByteOp::bit_or: case ByteOp::bit_xor:
       case ByteOp::try_end: case ByteOp::raise: case ByteOp::stop:
+      case ByteOp::hardware_info:
         return true;
     }
     return false;
@@ -160,6 +162,44 @@ class Bytecode {
       case ByteOp::greater_equal: return static_cast<int>(left) >= static_cast<int>(right);
       default: return 0;
     }
+  }
+
+  static void show_hardware(GJTecOS& terminal, const FileSystem& filesystem) {
+    const auto vendor_id = HardwareInfo::cpuid(0);
+    char vendor[13]{};
+    HardwareInfo::copy_register(vendor, vendor_id.ebx);
+    HardwareInfo::copy_register(vendor + 4, vendor_id.edx);
+    HardwareInfo::copy_register(vendor + 8, vendor_id.ecx);
+
+    char model[49]{};
+    if (HardwareInfo::cpuid(0x80000000).eax >= 0x80000004) {
+      for (unsigned int i = 0; i < 3; ++i) {
+        const auto part = HardwareInfo::cpuid(0x80000002 + i);
+        HardwareInfo::copy_register(model + 16 * i, part.eax);
+        HardwareInfo::copy_register(model + 16 * i + 4, part.ebx);
+        HardwareInfo::copy_register(model + 16 * i + 8, part.ecx);
+        HardwareInfo::copy_register(model + 16 * i + 12, part.edx);
+      }
+    }
+    const char* name = model;
+    while (*name == ' ') {
+      ++name;
+    }
+    terminal.printf("Informacoes do computador\nArquitetura: x86-64\nProcessador: ");
+    terminal.printf(*name ? name : "modelo indisponivel");
+    terminal.printf("\nFabricante (CPUID): ");
+    terminal.printf(vendor);
+    terminal.printf("\nRAM (Multiboot): ");
+    if (HardwareInfo::memory_available) {
+      const uint64_t kib = static_cast<uint64_t>(HardwareInfo::lower_memory_kib) +
+                           HardwareInfo::upper_memory_kib;
+      print_number(terminal, (kib + 512) / 1024, false);
+      terminal.printf(" MiB (aprox.)\n");
+    } else {
+      terminal.printf("indisponivel\n");
+    }
+    terminal.printf(filesystem.has_disk() ? "Disco de dados: conectado\n"
+                                         : "Disco de dados: indisponivel\n");
   }
 
 public:
@@ -259,7 +299,9 @@ public:
         terminal.put_char('\n');
         return "";
       }
-      if (op == ByteOp::try_begin) {
+      if (op == ByteOp::hardware_info) {
+        show_hardware(terminal, filesystem);
+      } else if (op == ByteOp::try_begin) {
         if (handler_count == handler_limit || depth == stack_limit) {
           return "\nLimite de tratadores de excecao atingido.\n";
         }

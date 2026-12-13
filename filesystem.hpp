@@ -3,9 +3,9 @@
 #include "ata_disk.hpp"
 
 class FileSystem {
+public:
   static constexpr unsigned int max_entries = 32;
   static constexpr unsigned int name_capacity = 24;
-public:
   static constexpr unsigned int text_capacity = 1024;
 
 private:
@@ -381,6 +381,10 @@ public:
       return "Ja existe uma entrada com esse nome.\n";
     }
     return add(name, false, text);
+  }
+
+  const char* install_default_program(const char* name, const char* program) {
+    return find(name) < 0 ? add(name, false, program) : "";
   }
 
   const char* write(const char* name, const char* text) {
