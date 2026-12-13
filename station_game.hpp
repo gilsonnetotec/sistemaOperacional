@@ -2,6 +2,7 @@
 
 #include "graphics.hpp"
 #include "pc_speaker.hpp"
+#include "station_monster.hpp"
 
 // Estacao Zero, a first-person maze with a fixed simulation step.
 class StationGame {
@@ -10,6 +11,9 @@ class StationGame {
   static constexpr int unit = 4096;
   static constexpr int simulation_hz = 120;
   static constexpr int frame_hz = 60;
+  static constexpr int column_width = 2;
+  static constexpr int fall_duration = simulation_hz / 3;
+  static constexpr unsigned int monster_count = 3;
   static constexpr int width = 10;
   static constexpr int height = 8;
   static constexpr int max_health = 8;
@@ -78,10 +82,10 @@ class StationGame {
 
     bool held(Key key) const { return (ordinary | extended) & key; }
   };
-  struct Drone { int x, y; bool alive = true; };
-  struct Hit { int depth; Drone* drone; };
+  struct Monster { int x, y; bool alive = true; };
+  struct Hit { int depth; Monster* monster; };
 
-  Drone drones[3] = {{4, 1}, {8, 3}, {2, 6}};
+  Monster monsters[monster_count] = {{4, 1}, {8, 3}, {2, 6}};
   int x = (tile + tile / 2) * unit;
   int y = (tile + tile / 2) * unit;
   int heading = 0;
@@ -92,7 +96,10 @@ class StationGame {
   int sound_ticks = 0;
   bool shot_high_tone = false;
   int health = max_health;
-  int remaining = sizeof(drones) / sizeof(drones[0]);
+  int remaining = monster_count;
+  unsigned int animation_tick = 0;
+  int attack_ticks[monster_count]{};
+  int fall_ticks[monster_count]{};
 
   static bool wall(int px, int py) {
     return px < 0 || py < 0 || px >= width * tile || py >= height * tile ||
@@ -125,7 +132,7 @@ class StationGame {
     return {Graphics::sine_q12(heading + 90), Graphics::sine_q12(heading)};
   }
 
-  Hit cast(Direction direction, int offset) {
+  Hit cast(Direction direction, int offset, bool find_monsters = true) {
     const int dx = (direction.x - direction.y * offset / Graphics::width) * ray_step;
     const int dy = (direction.y + direction.x * offset / Graphics::width) * ray_step;
     int px_fixed = x;
@@ -138,12 +145,15 @@ class StationGame {
       if (wall(px, py)) {
         return {depth, nullptr};
       }
-      for (Drone& drone : drones) {
-        const int drone_dx = px - (drone.x * tile + tile / 2);
-        const int drone_dy = py - (drone.y * tile + tile / 2);
-        if (drone.alive && drone_dx >= -64 && drone_dx <= 64 &&
-            drone_dy >= -64 && drone_dy <= 64) {
-          return {depth, &drone};
+      if (!find_monsters) {
+        continue;
+      }
+      for (Monster& monster : monsters) {
+        const int monster_dx = px - (monster.x * tile + tile / 2);
+        const int monster_dy = py - (monster.y * tile + tile / 2);
+        if (monster.alive && monster_dx >= -64 && monster_dx <= 64 &&
+            monster_dy >= -64 && monster_dy <= 64) {
+          return {depth, &monster};
         }
       }
     }
@@ -202,25 +212,101 @@ class StationGame {
     glyph(gfx, 306, digits[fps % 10]);
   }
 
+  void draw_monsters(Graphics& gfx, Direction direction, const int* wall_depth) const {
+    struct Sprite {
+      unsigned int id;
+      int depth;
+      int center;
+    };
+    Sprite sprites[monster_count];
+    unsigned int count = 0;
+    for (unsigned int i = 0; i < monster_count; ++i) {
+      const Monster& monster = monsters[i];
+      if (!monster.alive && !fall_ticks[i]) {
+        continue;
+      }
+      const int dx = monster.x * tile + tile / 2 - x / unit;
+      const int dy = monster.y * tile + tile / 2 - y / unit;
+      const int depth = (dx * direction.x + dy * direction.y) / unit;
+      if (depth < 32) {
+        continue;
+      }
+      const int side = (dy * direction.x - dx * direction.y) / unit;
+      const int center = Graphics::width / 2 + side * Graphics::width / depth;
+
+      unsigned int index = count++;
+      while (index && sprites[index - 1].depth < depth) {
+        sprites[index] = sprites[index - 1];
+        --index;
+      }
+      sprites[index] = {i, depth, center};
+    }
+
+    for (unsigned int index = 0; index < count; ++index) {
+      const Sprite& sprite = sprites[index];
+      const int width = 160 * Graphics::width / sprite.depth;
+      const int left = sprite.center - width / 2;
+      const int right = left + width;
+      if (right <= 0 || left >= Graphics::width) {
+        continue;
+      }
+
+      const bool striking = attack_ticks[sprite.id] != 0;
+      const int falling = fall_ticks[sprite.id];
+      const unsigned int phase = (animation_tick / 18 + sprite.id) % 2;
+      const auto& frame = striking && !falling ? StationMonster::attack : StationMonster::idle[phase];
+      int height = (striking ? 199 : phase ? 178 : 185) * tile / sprite.depth;
+      if (falling) {
+        height = height * (fall_duration + 3 * falling) / (4 * fall_duration);
+      }
+      const int bottom = Graphics::height / 2 + 100 * tile / sprite.depth;
+      const int top = bottom - height;
+      const int first_x = left < 0 ? 0 : left;
+      const int end_x = right < Graphics::width ? right : Graphics::width;
+      for (int col = first_x; col < end_x; ++col) {
+        if (sprite.depth >= wall_depth[col / column_width]) {
+          continue;
+        }
+        const int texture_x = (col - left) * StationMonster::size / width;
+        for (int row = 0; row < StationMonster::size;) {
+          const int first_row = row;
+          const char ink = frame[row++][texture_x];
+          while (row < StationMonster::size && frame[row][texture_x] == ink) {
+            ++row;
+          }
+          if (ink == ' ') {
+            continue;
+          }
+          const int y0 = top + first_row * height / StationMonster::size;
+          const int y1 = top + row * height / StationMonster::size;
+          if (y0 < y1) {
+            rectangle(gfx, col, y0, 1, y1 - y0, StationMonster::color(ink, striking, falling));
+          }
+        }
+      }
+    }
+  }
+
   void draw(Graphics& gfx, unsigned int fps) {
     gfx.clear(0x171c32);
     gfx.set_color(0x33303c);
     gfx.move(0, Graphics::height / 2);
     gfx.rectangle(Graphics::width, Graphics::height / 2);
     const Direction direction = facing();
-    constexpr int column_width = 2;
+    int wall_depth[Graphics::width / column_width];
     for (int col = 0; col < Graphics::width; col += column_width) {
-      const Hit hit = cast(direction, col + column_width / 2 - Graphics::width / 2);
-      const int scale = hit.drone ? 100 : 200;
-      int half = scale * tile / hit.depth / 2;
+      const Hit hit = cast(direction, col + column_width / 2 - Graphics::width / 2, false);
+      wall_depth[col / column_width] = hit.depth;
+      int half = 100 * tile / hit.depth;
       if (half > Graphics::height / 2 - 1) {
         half = Graphics::height / 2 - 1;
       }
       const unsigned int shade = 180 * tile / (tile + hit.depth);
-      gfx.set_color(hit.drone ? 0xff6028 : (shade / 3 << 16) | (shade << 8) | (shade + 28));
+      gfx.set_color((shade / 3 << 16) | (shade << 8) | (shade + 28));
       gfx.move(col, Graphics::height / 2 - half);
       gfx.rectangle(column_width, 2 * half + 1);
     }
+    draw_monsters(gfx, direction, wall_depth);
     draw_weapon(gfx);
     gfx.set_color(recoil ? 0xffce52 : 0xe4eef2);
     gfx.move(155, 120);
@@ -253,17 +339,57 @@ class StationGame {
         wall(next_x - radius, next_y + radius) || wall(next_x + radius, next_y + radius)) {
       return false;
     }
-    for (const Drone& drone : drones) {
-      const int dx = next_x - (drone.x * tile + tile / 2);
-      const int dy = next_y - (drone.y * tile + tile / 2);
-      if (drone.alive && dx >= -108 && dx <= 108 && dy >= -108 && dy <= 108) {
+    for (const Monster& monster : monsters) {
+      const int dx = next_x - (monster.x * tile + tile / 2);
+      const int dy = next_y - (monster.y * tile + tile / 2);
+      if (monster.alive && dx >= -108 && dx <= 108 && dy >= -108 && dy <= 108) {
         return false;
       }
     }
     return true;
   }
 
+  bool falling_monsters() const {
+    for (int ticks : fall_ticks) {
+      if (ticks) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void advance_animation() {
+    ++animation_tick;
+    for (unsigned int i = 0; i < monster_count; ++i) {
+      if (attack_ticks[i]) {
+        --attack_ticks[i];
+      }
+      if (fall_ticks[i]) {
+        --fall_ticks[i];
+      }
+    }
+    if (recoil) {
+      --recoil;
+    }
+    if (reload) {
+      --reload;
+    }
+    if (sound_ticks && --sound_ticks == 0) {
+      if (shot_high_tone) {
+        PcSpeaker::start(220);
+        sound_ticks = 8;
+        shot_high_tone = false;
+      } else {
+        PcSpeaker::stop();
+      }
+    }
+  }
+
   void update(Input& input) {
+    advance_animation();
+    if (remaining == 0) {
+      return;
+    }
     heading = (heading + 360 + static_cast<int>(input.held(right)) -
                static_cast<int>(input.held(left))) % 360;
     const Direction direction = facing();
@@ -287,28 +413,14 @@ class StationGame {
       walk_phase = 0;
     }
 
-    if (recoil) {
-      --recoil;
-    }
-    if (reload) {
-      --reload;
-    }
-    if (sound_ticks && --sound_ticks == 0) {
-      if (shot_high_tone) {
-        PcSpeaker::start(220);
-        sound_ticks = 8;
-        shot_high_tone = false;
-      } else {
-        PcSpeaker::stop();
-      }
-    }
     if (damage_delay) {
       --damage_delay;
     }
     if (!reload && (input.held(fire) || input.pressed_fire)) {
       const Hit hit = cast(direction, 0);
-      if (hit.drone) {
-        hit.drone->alive = false;
+      if (hit.monster) {
+        hit.monster->alive = false;
+        fall_ticks[hit.monster - monsters] = fall_duration;
         --remaining;
       }
       recoil = 11;
@@ -320,8 +432,9 @@ class StationGame {
     input.pressed_fire = false;
     if (!damage_delay) {
       const Hit threat = cast(direction, 0);
-      if (threat.drone && threat.depth < 3 * tile) {
+      if (threat.monster && threat.depth < 3 * tile) {
         --health;
+        attack_ticks[threat.monster - monsters] = simulation_hz / 5;
         damage_delay = simulation_hz * 3 / 4;
         if (!sound_ticks) {
           PcSpeaker::start(165);
@@ -333,9 +446,9 @@ class StationGame {
 
 public:
   void play(GJTecOS& terminal) {
-    terminal.printf("\nESTACAO ZERO - Desative os tres drones da estacao.\n");
+    terminal.printf("\nESTACAO ZERO - Derrote os tres monstros da estacao.\n");
     terminal.printf("Segure W/S para mover, A/D para girar, Espaco para disparar.\n");
-    terminal.printf("Enter inicia, Esc sai. Verde: energia. Laranja: drones. FPS no topo.\n");
+    terminal.printf("Enter inicia, Esc sai. Verde: energia. Laranja: monstros. FPS no topo.\n");
     int key;
     do {
       key = terminal.read_key(false);
@@ -364,7 +477,7 @@ public:
     unsigned int frames = 0;
     unsigned int fps = 0;
     Input input;
-    while (health && remaining && !input.escaped) {
+    while (health && (remaining || falling_monsters()) && !input.escaped) {
       input.poll(terminal);
       if (input.escaped) {
         break;
@@ -377,7 +490,7 @@ public:
         do {
           update(input);
           next_tick += tick_step;
-        } while (now >= next_tick && health && remaining);
+        } while (now >= next_tick && health && (remaining || falling_monsters()));
       }
       if (now >= next_frame) {
         if (now - fps_start >= rate) {
