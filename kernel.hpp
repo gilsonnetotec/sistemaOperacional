@@ -24,6 +24,7 @@ class GJTecOS {
 
     GJTecOS();
     int read_key(bool editor);
+    int poll_key_scancode();
     void set_cursor(int x, int y);
     void highlight_cursor(int x, int y);
     void put_char(char c);

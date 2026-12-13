@@ -76,6 +76,10 @@ uint8_t GJTecOS::read_key_scancode(){
   return scancode;
 }
 
+int GJTecOS::poll_key_scancode() {
+  return inb(KEYBOARD_STATUS_PORT) & 1 ? inb(KEYBOARD_DATA_PORT) : -1;
+}
+
 void GJTecOS::set_cursor(int x, int y){
   cursor_x = x;
   cursor_y = y;

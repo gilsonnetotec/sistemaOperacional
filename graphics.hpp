@@ -72,6 +72,7 @@ public:
   ~Graphics() { reset(); }
 
   static void restore_text_on_fault();
+  static int sine_q12(int degrees);
   const char* begin();
   void end();
   void reset();

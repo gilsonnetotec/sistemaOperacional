@@ -51,8 +51,10 @@ int minimum(int a, int b) { return a < b ? a : b; }
 int maximum(int a, int b) { return a > b ? a : b; }
 int absolute(int value) { return value < 0 ? -value : value; }
 
+} // namespace
+
 // Signed Q12 sine, using symmetry to reduce the lookup table to a quarter turn.
-int sine(int degrees) {
+int Graphics::sine_q12(int degrees) {
   static constexpr int quarter_turn[] = {
     0, 71, 143, 214, 286, 357, 428, 499, 570, 641, 711, 782, 852,
     921, 991, 1060, 1129, 1198, 1266, 1334, 1401, 1468, 1534, 1600, 1666, 1731,
@@ -74,8 +76,6 @@ int sine(int degrees) {
   const int value = quarter_turn[degrees];
   return negative ? -value : value;
 }
-
-} // namespace
 
 Graphics* Graphics::owner = nullptr;
 
@@ -132,9 +132,12 @@ void Graphics::transfer_video(uint8_t* bytes, bool write) {
     const unsigned int remaining = size - offset;
     const unsigned int count = remaining < bank_size ? remaining : bank_size;
     if (write) {
-      for (unsigned int i = 0; i < count; ++i) {
-        aperture[i] = bytes[offset + i];
-      }
+      const uint8_t* source = bytes + offset;
+      volatile uint8_t* destination = aperture;
+      uint64_t words = count / sizeof(uint32_t);
+      static_assert(size % sizeof(uint32_t) == 0 && bank_size % sizeof(uint32_t) == 0);
+      asm volatile("cld; rep movsl" : "+S"(source), "+D"(destination), "+c"(words)
+                   : : "memory", "cc");
     } else {
       for (unsigned int i = 0; i < count; ++i) {
         bytes[offset + i] = aperture[i];
@@ -566,7 +569,7 @@ const char* Graphics::rotate_y(unsigned int id, int degrees, uint32_t& result) {
     return "Vetor inexistente.";
   }
   degrees %= 360;
-  const int sin = sine(degrees), cos = sine(degrees + 90);
+  const int sin = sine_q12(degrees), cos = sine_q12(degrees + 90);
   const Vector v = slot->vector;
   return vector({(v.x * cos + v.z * sin) / 4096, v.y, (v.z * cos - v.x * sin) / 4096}, result);
 }
