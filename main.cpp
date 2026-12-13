@@ -342,6 +342,13 @@ extern "C" void kmain(void* multiboot_info, unsigned int multiboot_magic) {
   terminal.printf(fs.has_disk() ? "Disco persistente conectado.\n"
                                 : "Disco indisponivel. Inicie com ./iniciar.sh para salvar arquivos.\n");
   run_startup_programs(terminal, fs);
+  if (!fs.directory_exists("jogos")) {
+    const char* error = fs.make_directory("jogos");
+    if (*error != '\0') {
+      terminal.printf("Pasta jogos: ");
+      terminal.printf(error);
+    }
+  }
   terminal.printf("Digite ajuda para listar os comandos ou ESC para reiniciar.\n");
 
   for (;;) {
