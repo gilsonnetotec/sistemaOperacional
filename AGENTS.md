@@ -22,6 +22,12 @@ Como a tela VGA não oferece rolagem interativa, a ajuda deve mostrar os comando
 
 Antes de concluir alterações em comandos ou informações do OS, confira a correspondência entre o que o console reconhece e o que `ajuda` e `sistema` exibem. Quando for possível interagir com o QEMU, execute `ajuda` e confira a navegação e a listagem completa. Se não for possível interagir, informe que essa validação em execução está pendente.
 
+## Rede e firewall
+
+O kernel ainda não possui driver de interface de rede nem pilha de protocolos. O núcleo em `firewall.hpp` é apenas a política de filtragem; ele não bloqueia tráfego enquanto um driver e a pilha IP não validarem cada pacote e chamarem `Firewall::Policy::evaluate` antes de processá-lo ou transmiti-lo. Mantenha o padrão de bloqueio, descarte entradas malformadas, fragmentadas ou não suportadas e não anuncie proteção de rede ativa antes dessa integração.
+
+As regras são limitadas a 32 entradas e avaliadas em ordem; a primeira regra correspondente decide, e a ausência de correspondência bloqueia. Ao integrar o firewall, valide cabeçalhos e checksums antes de marcar `Packet::headers_valid`, e não permita que regras de configuração não confiáveis alterem a política.
+
 ## Rotina de compilação e validação
 
 Após cada solicitação de implementação, correção ou manutenção, execute os passos abaixo, nesta ordem, a partir da raiz do repositório. Não instale pacotes nem use `sudo` sem autorização.
