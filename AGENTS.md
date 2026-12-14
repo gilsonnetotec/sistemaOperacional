@@ -176,6 +176,8 @@ Estas instruções são obrigatórias para o agente de IA que trabalha neste pro
 Documentação interna obrigatória — comando ajuda
 
 O GJ-TEC-OS deve possuir um comando ajuda acessível pelo console, que funcione como referência oficial e atualizada do sistema operacional. A ajuda faz parte da implementação e deve ser mantida sincronizada com o código, não apenas documentada neste arquivo.
+
+O comando `sistema` deve exibir as informações oficiais do sistema operacional. O comando `ajuda` deve apresentar um resumo dessas informações e listar todos os comandos públicos disponíveis. Sempre que informações do OS ou comandos mudarem, mantenha atualizados os comandos correspondentes (`sistema` e `ajuda`) na mesma tarefa.
 Informações do sistema operacional
 
 Ao executar ajuda, exiba inicialmente:
@@ -197,11 +199,15 @@ O comando ajuda deve listar todos os comandos públicos efetivamente implementad
     Aliases e atalhos de teclado efetivamente disponíveis, quando aplicáveis.
 
 Organize a saída em seções legíveis e em português do Brasil, respeitando as limitações do console. Não anuncie comandos inexistentes, planejados ou desativados como disponíveis.
+
+Como o console VGA possui espaço limitado e não oferece rolagem interativa, apresente os comandos em páginas navegáveis, com o número da página atual e o total. Informe os controles de navegação na tela; as setas cima/baixo devem navegar entre páginas, Enter avançar e Esc sair da ajuda. Exiba uma entrada por linha para facilitar a leitura e a localização de comandos como `history`.
 Manutenção obrigatória após cada alteração
 
     Ao criar um comando, inclua-o na ajuda na mesma implementação.
     Ao alterar, renomear ou remover um comando, atualize sua descrição, sintaxe, exemplos e aliases na ajuda na mesma tarefa.
     Ao alterar informações ou funcionalidades do sistema, atualize a seção correspondente da ajuda.
+    Mantenha o comando `sistema` sincronizado com os dados reais do OS, incluindo nome, versão quando definida, arquitetura e funcionalidades efetivamente implementadas; a ajuda deve refletir as mesmas informações.
+    Ao adicionar ou modificar um comando, atualize sua entrada no catálogo centralizado que alimenta o interpretador e a ajuda, de modo que sintaxe, argumentos e descrição exibidos correspondam ao comportamento real.
     Preserve os comandos existentes e seus comportamentos, salvo solicitação expressa do usuário.
     Sempre que a arquitetura existente permitir, utilize uma fonte única de informações para o reconhecimento dos comandos e a geração da ajuda, evitando listas duplicadas e inconsistências. Não introduza dependências ou refatorações fora do escopo sem autorização.
     Antes de finalizar qualquer tarefa, confira a correspondência entre os comandos reconhecidos pelo console e os apresentados pela ajuda, inclusive os atalhos suportados.

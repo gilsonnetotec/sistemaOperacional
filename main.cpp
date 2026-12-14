@@ -38,7 +38,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime, graphics_example, copy_entry, move_entry };
+enum class Action { help, system_info, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime, graphics_example, copy_entry, move_entry };
 
 struct Command {
   const char* name;
@@ -53,6 +53,7 @@ struct Command {
 
 constexpr Command commands[] = {
   {"ajuda", Action::help, "ajuda", "Lista comandos e atalhos", 0},
+  {"sistema", Action::system_info, "sistema", "Exibe informacoes do sistema operacional", 0},
   {"limpar", Action::clear, "limpar", "Limpa a tela", 0},
   {"reiniciar", Action::reboot, "reiniciar", "Reinicia o sistema", 0},
   {"desligar", Action::shutdown, "desligar", "Desliga a maquina virtual", 0},
@@ -93,6 +94,18 @@ unsigned int text_length(const char* text) {
     ++length;
   }
   return length;
+}
+
+void print_unsigned(GJTecOS& terminal, unsigned int value) {
+  char digits[10];
+  unsigned int length = 0;
+  do {
+    digits[length++] = static_cast<char>('0' + value % 10);
+    value /= 10;
+  } while (value != 0);
+  while (length > 0) {
+    terminal.put_char(digits[--length]);
+  }
 }
 
 bool executable_name(const char* name) {
@@ -146,30 +159,68 @@ void run_startup_programs(GJTecOS& terminal, FileSystem& fs) {
   fs.change_directory("/");
 }
 
+void show_system_info(GJTecOS& terminal) {
+  terminal.printf("Sistema operacional: GJ-TEC-OS\n");
+  terminal.printf("Versao: nao definida no projeto\n");
+  terminal.printf("Arquitetura: x86-64\n");
+  terminal.printf("Descricao: sistema operacional experimental com console interativo.\n");
+  terminal.printf("Recursos: arquivos, pastas, C, C++, Assembly, executaveis GJE e demos graficas.\n");
+}
+
 void show_help(GJTecOS& terminal) {
-  terminal.printf("GJ-TEC-OS | x86-64 | Console, arquivos, C, C++ e Assembly\n");
-  unsigned int column = 0;
-  for (const Command& command : commands) {
-    const unsigned int width = text_length(command.syntax) + 3 + text_length(command.description);
-    if (column != 0) {
-      if (column + 3 + width < 80) {
-        terminal.printf(" | ");
-        column += 3;
-      } else {
-        terminal.printf("\n");
-        column = 0;
-      }
+  constexpr unsigned int commands_per_page = 16;
+  constexpr unsigned int command_count = sizeof(commands) / sizeof(commands[0]);
+  constexpr unsigned int page_count =
+      (command_count + commands_per_page - 1) / commands_per_page;
+  unsigned int page = 0;
+
+  for (;;) {
+    terminal.clear_screen();
+    if (page == 0) {
+      terminal.printf("GJ-TEC-OS | versao nao definida | x86-64\n");
+      terminal.printf("Sistema experimental: console, arquivos, C/C++, Assembly e programas GJE.\n");
+    } else {
+      terminal.printf("GJ-TEC-OS | x86-64\n");
     }
-    terminal.printf(command.syntax);
-    terminal.printf(" - ");
-    terminal.printf(command.description);
-    column += width;
+    terminal.printf("COMANDOS DISPONIVEIS - pagina ");
+    print_unsigned(terminal, page + 1);
+    terminal.put_char('/');
+    print_unsigned(terminal, page_count);
+    terminal.put_char('\n');
+
+    const unsigned int first = page * commands_per_page;
+    const unsigned int end = first + commands_per_page < command_count
+        ? first + commands_per_page
+        : command_count;
+    for (unsigned int i = first; i < end; ++i) {
+      terminal.printf(commands[i].syntax);
+      terminal.printf(" - ");
+      terminal.printf(commands[i].description);
+      terminal.put_char('\n');
+    }
+
+    if (page + 1 == page_count) {
+      terminal.printf("ENTRADA: uma linha so com digitos e recebida como numero.\n");
+      terminal.printf("ATALHOS: Enter executa | Backspace apaga | Esc reinicia no prompt\n");
+      terminal.printf("Setas cima/baixo: historico | Tab: completa comandos, arquivos e pastas\n");
+      terminal.printf("Editor: setas, Ctrl+S salva, Ctrl+Q/Esc sai | Leitura externa: Enter/Esc\n");
+    }
+    terminal.printf("\nCima/baixo: navegar | Enter: avancar (ultima pagina: sair)\n");
+    terminal.printf("Esc: sair da ajuda\n");
+
+    const int key = terminal.read_key(false);
+    if (key == GJTecOS::Escape) {
+      return;
+    }
+    if (key == GJTecOS::Up && page > 0) {
+      --page;
+    } else if (key == GJTecOS::Down || key == '\n') {
+      if (page + 1 == page_count) {
+        return;
+      }
+      ++page;
+    }
   }
-  terminal.printf("\n");
-  terminal.printf("Boot: inicializacao/*.gje (hardware.gje) | cd jogos, exec estacao.gje\n");
-  terminal.printf("007 exibe um numero | Enter envia | Backspace apaga | Esc reinicia\n");
-  terminal.printf("Setas cima/baixo: historico | Tab: comandos, arquivos e pastas\n");
-  terminal.printf("Editor: setas, Ctrl+S, Ctrl+Q/Esc | Leitura externa: Enter/Esc\n");
 }
 
 void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
@@ -186,6 +237,7 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
   switch (command.action) {
     case Action::runtime: show_runtime(terminal); break;
     case Action::help: show_help(terminal); break;
+    case Action::system_info: show_system_info(terminal); break;
     case Action::history: console.print_history(); break;
     case Action::external_list:
     case Action::external_read: {
