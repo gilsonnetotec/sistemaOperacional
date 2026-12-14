@@ -1,6 +1,6 @@
 # GJ-TEC-OS
 
-**Versão:** 1.0  
+**Versão:** 2.0  
 **Arquitetura:** x86-64
 
 GJ-TEC-OS é um sistema operacional experimental, compilado como kernel freestanding. Ele oferece console interativo, sistema de arquivos persistente e ferramentas para interpretar e compilar programas C, C++ e Assembly para executáveis GJE.

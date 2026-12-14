@@ -9,7 +9,7 @@
 
 namespace {
 
-constexpr char os_version[] = "1.0";
+constexpr char os_version[] = "2.0";
 
 bool equals(const char* text, const char* command) {
   while (*text == *command && *text != '\0') {
