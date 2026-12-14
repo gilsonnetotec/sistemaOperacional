@@ -5,6 +5,7 @@
 #include "external_fat.hpp"
 #include "kernel_runtime.hpp"
 #include "cpu_faults.hpp"
+#include "network/network.hpp"
 
 namespace {
 
@@ -40,7 +41,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, system_info, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime, graphics_example, copy_entry, move_entry };
+enum class Action { help, system_info, network_info, ping, web, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime, graphics_example, copy_entry, move_entry };
 
 struct Command {
   const char* name;
@@ -56,6 +57,9 @@ struct Command {
 constexpr Command commands[] = {
   {"ajuda", Action::help, "ajuda", "Lista comandos e atalhos", 0},
   {"sistema", Action::system_info, "sistema", "Exibe informacoes do sistema operacional", 0},
+  {"rede", Action::network_info, "rede", "Exibe interface, endereco e firewall; tenta DHCP se necessario", 0},
+  {"ping", Action::ping, "ping <host>", "Resolve o host e envia ICMP echo", 1},
+  {"web", Action::web, "web <url>", "Busca HTTP/HTTPS seguro em portas 80/443", 1, false, {}, true},
   {"limpar", Action::clear, "limpar", "Limpa a tela", 0},
   {"reiniciar", Action::reboot, "reiniciar", "Reinicia o sistema", 0},
   {"desligar", Action::shutdown, "desligar", "Desliga a maquina virtual", 0},
@@ -197,7 +201,8 @@ void show_system_info(GJTecOS& terminal) {
   terminal.printf("\n");
   terminal.printf("Arquitetura: x86-64\n");
   terminal.printf("Descricao: sistema operacional experimental com console interativo.\n");
-  terminal.printf("Recursos: arquivos, pastas, C, C++, Assembly, executaveis GJE e demos graficas.\n");
+  terminal.printf("Recursos: arquivos, C/C++, Assembly, executaveis GJE e demos graficas.\n");
+  terminal.printf("Rede QEMU NAT: DHCP automatico; DNS, ICMP, HTTP/HTTPS com firewall.\n");
 }
 
 void show_help(GJTecOS& terminal) {
@@ -273,6 +278,18 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
     case Action::runtime: show_runtime(terminal); break;
     case Action::help: show_help(terminal); break;
     case Action::system_info: show_system_info(terminal); break;
+    case Action::network_info:
+      Network::initialize(terminal);
+      Network::print_info(terminal);
+      break;
+    case Action::ping:
+      Network::initialize(terminal);
+      Network::ping(terminal, name);
+      break;
+    case Action::web:
+      Network::initialize(terminal);
+      Network::web(terminal, name);
+      break;
     case Action::history: console.print_history(); break;
     case Action::external_list:
     case Action::external_read: {
@@ -438,6 +455,7 @@ extern "C" void kmain(void* multiboot_info, unsigned int multiboot_magic) {
   terminal.printf("GJ OS SISTEMA\n");
   terminal.printf(fs.has_disk() ? "Disco persistente conectado.\n"
                                 : "Disco indisponivel. Inicie com ./iniciar.sh para salvar arquivos.\n");
+  Network::initialize(terminal);
   run_startup_programs(terminal, fs);
   const char* games_error = fs.directory_exists("jogos") ? "" : fs.make_directory("jogos");
   if (*games_error == '\0') {

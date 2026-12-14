@@ -50,7 +50,7 @@ SECTIONS
     *(COMMON)
   } :data
 
-  ASSERT(. <= 0x400000, "O kernel excede o mapa inicial de 4 MiB")
+  ASSERT(. <= 0x800000, "O kernel excede o mapa inicial de 8 MiB")
 
   /DISCARD/ :
   {

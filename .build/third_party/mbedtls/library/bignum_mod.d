@@ -1,0 +1,36 @@
+.build/third_party/mbedtls/library/bignum_mod.o: \
+ third_party/mbedtls/library/bignum_mod.c \
+ third_party/mbedtls/library/common.h \
+ third_party/mbedtls/include/mbedtls/build_info.h \
+ network/mbedtls_config.h \
+ third_party/mbedtls/include/mbedtls/mbedtls_config.h \
+ third_party/mbedtls/include/mbedtls/config_psa.h \
+ third_party/mbedtls/include/psa/crypto_legacy.h \
+ third_party/mbedtls/include/psa/crypto_adjust_config_synonyms.h \
+ third_party/mbedtls/include/psa/crypto_adjust_config_dependencies.h \
+ third_party/mbedtls/include/mbedtls/config_adjust_psa_superset_legacy.h \
+ third_party/mbedtls/include/mbedtls/config_adjust_psa_from_legacy.h \
+ third_party/mbedtls/include/psa/crypto_adjust_config_key_pair_types.h \
+ third_party/mbedtls/include/psa/crypto_adjust_auto_enabled.h \
+ third_party/mbedtls/include/mbedtls/config_adjust_legacy_crypto.h \
+ third_party/mbedtls/include/mbedtls/config_adjust_x509.h \
+ third_party/mbedtls/include/mbedtls/config_adjust_ssl.h \
+ third_party/mbedtls/include/mbedtls/check_config.h \
+ third_party/mbedtls/library/alignment.h
+third_party/mbedtls/library/common.h:
+third_party/mbedtls/include/mbedtls/build_info.h:
+network/mbedtls_config.h:
+third_party/mbedtls/include/mbedtls/mbedtls_config.h:
+third_party/mbedtls/include/mbedtls/config_psa.h:
+third_party/mbedtls/include/psa/crypto_legacy.h:
+third_party/mbedtls/include/psa/crypto_adjust_config_synonyms.h:
+third_party/mbedtls/include/psa/crypto_adjust_config_dependencies.h:
+third_party/mbedtls/include/mbedtls/config_adjust_psa_superset_legacy.h:
+third_party/mbedtls/include/mbedtls/config_adjust_psa_from_legacy.h:
+third_party/mbedtls/include/psa/crypto_adjust_config_key_pair_types.h:
+third_party/mbedtls/include/psa/crypto_adjust_auto_enabled.h:
+third_party/mbedtls/include/mbedtls/config_adjust_legacy_crypto.h:
+third_party/mbedtls/include/mbedtls/config_adjust_x509.h:
+third_party/mbedtls/include/mbedtls/config_adjust_ssl.h:
+third_party/mbedtls/include/mbedtls/check_config.h:
+third_party/mbedtls/library/alignment.h:

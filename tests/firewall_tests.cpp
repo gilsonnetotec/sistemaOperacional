@@ -135,6 +135,101 @@ void test_ipv6_prefix_match() {
   assert(policy.evaluate(packet) == Firewall::Verdict::drop);
 }
 
+void test_stateful_policy_rejects_unsolicited_ingress() {
+  Firewall::Policy policy;
+  Firewall::Rule allow_web{};
+  allow_web.direction = Firewall::Direction::egress;
+  allow_web.action = Firewall::Action::allow;
+  allow_web.protocol = Firewall::Protocol::tcp;
+  allow_web.match_destination_port = true;
+  allow_web.destination_port_first = 443;
+  allow_web.destination_port_last = 443;
+  assert(policy.add_rule(allow_web));
+
+  Firewall::StatefulPolicy stateful(policy);
+  Firewall::Packet outbound = https_packet();
+  outbound.direction = Firewall::Direction::egress;
+  outbound.tcp_flags = 0x02;
+  assert(stateful.evaluate(outbound, 1000) == Firewall::Verdict::accept);
+
+  Firewall::Packet inbound = outbound;
+  inbound.direction = Firewall::Direction::ingress;
+  inbound.source = outbound.destination;
+  inbound.destination = outbound.source;
+  inbound.source_port = outbound.destination_port;
+  inbound.destination_port = outbound.source_port;
+  inbound.tcp_flags = 0x12;
+  assert(stateful.evaluate(inbound, 1100) == Firewall::Verdict::accept);
+
+  inbound.source_port = 80;
+  assert(stateful.evaluate(inbound, 1200) == Firewall::Verdict::drop);
+  inbound.source_port = 443;
+  inbound.tcp_flags = 0x02;
+  assert(stateful.evaluate(inbound, 1300) == Firewall::Verdict::drop);
+  inbound.tcp_flags = 0x12;
+  assert(stateful.evaluate(inbound, 302000) == Firewall::Verdict::drop);
+}
+
+void test_stateful_udp_and_icmp_replies() {
+  Firewall::Policy policy;
+  Firewall::Rule allow_dns{};
+  allow_dns.direction = Firewall::Direction::egress;
+  allow_dns.action = Firewall::Action::allow;
+  allow_dns.protocol = Firewall::Protocol::udp;
+  allow_dns.match_destination_port = true;
+  allow_dns.destination_port_first = 53;
+  allow_dns.destination_port_last = 53;
+  assert(policy.add_rule(allow_dns));
+
+  Firewall::Rule allow_ping{};
+  allow_ping.direction = Firewall::Direction::egress;
+  allow_ping.action = Firewall::Action::allow;
+  allow_ping.protocol = Firewall::Protocol::icmp;
+  assert(policy.add_rule(allow_ping));
+
+  Firewall::StatefulPolicy stateful(policy);
+  Firewall::Packet dns{};
+  dns.direction = Firewall::Direction::egress;
+  dns.protocol = Firewall::Protocol::udp;
+  dns.source = ipv4(10, 0, 2, 15);
+  dns.destination = ipv4(10, 0, 2, 3);
+  dns.source_port = 53000;
+  dns.destination_port = 53;
+  dns.headers_valid = true;
+  dns.has_ports = true;
+  assert(stateful.evaluate(dns, 1000) == Firewall::Verdict::accept);
+
+  Firewall::Packet dns_reply = dns;
+  dns_reply.direction = Firewall::Direction::ingress;
+  dns_reply.source = dns.destination;
+  dns_reply.destination = dns.source;
+  dns_reply.source_port = dns.destination_port;
+  dns_reply.destination_port = dns.source_port;
+  assert(stateful.evaluate(dns_reply, 1100) == Firewall::Verdict::accept);
+  dns_reply.source = ipv4(198, 51, 100, 1);
+  assert(stateful.evaluate(dns_reply, 1200) == Firewall::Verdict::drop);
+
+  Firewall::Packet echo{};
+  echo.direction = Firewall::Direction::egress;
+  echo.protocol = Firewall::Protocol::icmp;
+  echo.source = ipv4(10, 0, 2, 15);
+  echo.destination = ipv4(1, 1, 1, 1);
+  echo.headers_valid = true;
+  echo.icmp_type = 8;
+  echo.icmp_identifier = 7;
+  echo.icmp_sequence = 1;
+  assert(stateful.evaluate(echo, 2000) == Firewall::Verdict::accept);
+
+  Firewall::Packet reply = echo;
+  reply.direction = Firewall::Direction::ingress;
+  reply.source = echo.destination;
+  reply.destination = echo.source;
+  reply.icmp_type = 0;
+  assert(stateful.evaluate(reply, 2100) == Firewall::Verdict::accept);
+  reply.icmp_sequence = 2;
+  assert(stateful.evaluate(reply, 2200) == Firewall::Verdict::drop);
+}
+
 } // namespace
 
 int main() {
@@ -142,4 +237,6 @@ int main() {
   test_malformed_and_fragmented_packets_fail_closed();
   test_rule_validation_and_capacity();
   test_ipv6_prefix_match();
+  test_stateful_policy_rejects_unsolicited_ingress();
+  test_stateful_udp_and_icmp_replies();
 }

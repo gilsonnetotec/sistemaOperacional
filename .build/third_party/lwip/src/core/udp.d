@@ -1,0 +1,77 @@
+.build/third_party/lwip/src/core/udp.o: third_party/lwip/src/core/udp.c \
+ third_party/lwip/src/include/lwip/opt.h network/lwipopts.h \
+ third_party/lwip/src/include/lwip/debug.h \
+ third_party/lwip/src/include/lwip/arch.h network/arch/cc.h \
+ third_party/lwip/src/include/lwip/udp.h \
+ third_party/lwip/src/include/lwip/pbuf.h \
+ third_party/lwip/src/include/lwip/err.h \
+ third_party/lwip/src/include/lwip/netif.h \
+ third_party/lwip/src/include/lwip/ip_addr.h \
+ third_party/lwip/src/include/lwip/def.h \
+ third_party/lwip/src/include/lwip/ip4_addr.h \
+ third_party/lwip/src/include/lwip/ip6_addr.h \
+ third_party/lwip/src/include/lwip/def.h \
+ third_party/lwip/src/include/lwip/stats.h \
+ third_party/lwip/src/include/lwip/mem.h \
+ third_party/lwip/src/include/lwip/memp.h \
+ third_party/lwip/src/include/lwip/priv/memp_std.h \
+ third_party/lwip/src/include/lwip/priv/memp_priv.h \
+ third_party/lwip/src/include/lwip/priv/mem_priv.h \
+ third_party/lwip/src/include/lwip/ip.h \
+ third_party/lwip/src/include/lwip/ip4.h \
+ third_party/lwip/src/include/lwip/prot/ip4.h \
+ third_party/lwip/src/include/lwip/ip6.h \
+ third_party/lwip/src/include/lwip/prot/ip.h \
+ third_party/lwip/src/include/lwip/prot/udp.h \
+ third_party/lwip/src/include/lwip/inet_chksum.h \
+ third_party/lwip/src/include/lwip/icmp.h \
+ third_party/lwip/src/include/lwip/prot/icmp.h \
+ third_party/lwip/src/include/lwip/icmp6.h \
+ third_party/lwip/src/include/lwip/prot/icmp6.h \
+ third_party/lwip/src/include/lwip/snmp.h \
+ third_party/lwip/src/include/lwip/dhcp.h \
+ third_party/lwip/src/include/lwip/acd.h \
+ third_party/lwip/src/include/lwip/etharp.h \
+ third_party/lwip/src/include/lwip/prot/ethernet.h \
+ third_party/lwip/src/include/lwip/prot/ieee.h \
+ third_party/lwip/src/include/lwip/prot/etharp.h \
+ third_party/lwip/src/include/lwip/prot/acd.h
+third_party/lwip/src/include/lwip/opt.h:
+network/lwipopts.h:
+third_party/lwip/src/include/lwip/debug.h:
+third_party/lwip/src/include/lwip/arch.h:
+network/arch/cc.h:
+third_party/lwip/src/include/lwip/udp.h:
+third_party/lwip/src/include/lwip/pbuf.h:
+third_party/lwip/src/include/lwip/err.h:
+third_party/lwip/src/include/lwip/netif.h:
+third_party/lwip/src/include/lwip/ip_addr.h:
+third_party/lwip/src/include/lwip/def.h:
+third_party/lwip/src/include/lwip/ip4_addr.h:
+third_party/lwip/src/include/lwip/ip6_addr.h:
+third_party/lwip/src/include/lwip/def.h:
+third_party/lwip/src/include/lwip/stats.h:
+third_party/lwip/src/include/lwip/mem.h:
+third_party/lwip/src/include/lwip/memp.h:
+third_party/lwip/src/include/lwip/priv/memp_std.h:
+third_party/lwip/src/include/lwip/priv/memp_priv.h:
+third_party/lwip/src/include/lwip/priv/mem_priv.h:
+third_party/lwip/src/include/lwip/ip.h:
+third_party/lwip/src/include/lwip/ip4.h:
+third_party/lwip/src/include/lwip/prot/ip4.h:
+third_party/lwip/src/include/lwip/ip6.h:
+third_party/lwip/src/include/lwip/prot/ip.h:
+third_party/lwip/src/include/lwip/prot/udp.h:
+third_party/lwip/src/include/lwip/inet_chksum.h:
+third_party/lwip/src/include/lwip/icmp.h:
+third_party/lwip/src/include/lwip/prot/icmp.h:
+third_party/lwip/src/include/lwip/icmp6.h:
+third_party/lwip/src/include/lwip/prot/icmp6.h:
+third_party/lwip/src/include/lwip/snmp.h:
+third_party/lwip/src/include/lwip/dhcp.h:
+third_party/lwip/src/include/lwip/acd.h:
+third_party/lwip/src/include/lwip/etharp.h:
+third_party/lwip/src/include/lwip/prot/ethernet.h:
+third_party/lwip/src/include/lwip/prot/ieee.h:
+third_party/lwip/src/include/lwip/prot/etharp.h:
+third_party/lwip/src/include/lwip/prot/acd.h:

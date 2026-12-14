@@ -4,7 +4,7 @@
 .set CODE64, 0x08
 .set DATA64, 0x10
 .set PAGE_SIZE, 4096
-.set BOOT_MAP_SIZE, 4 * 1024 * 1024
+.set BOOT_MAP_SIZE, 8 * 1024 * 1024
 
 .section .multiboot,"a"
 .balign 4
@@ -32,7 +32,7 @@ loader:
   mov %edx, %ebx
   and $(1 << 20), %ebx
 
-  # Map the first 4 MiB, including VGA, the kernel, and the boot stack.
+  # Map the first 8 MiB, including VGA, the kernel, and the boot stack.
   mov $(pdpt + 3), %eax
   mov %eax, pml4
   mov $(page_directory + 3), %eax
@@ -41,6 +41,10 @@ loader:
   mov %eax, page_directory
   mov $(page_tables + PAGE_SIZE + 3), %eax
   mov %eax, page_directory + 8
+  mov $(page_tables + 2 * PAGE_SIZE + 3), %eax
+  mov %eax, page_directory + 16
+  mov $(page_tables + 3 * PAGE_SIZE + 3), %eax
+  mov %eax, page_directory + 24
 
   xor %ecx, %ecx
   mov $page_tables, %edi
@@ -157,7 +161,7 @@ pdpt:
 page_directory:
   .skip PAGE_SIZE
 page_tables:
-  .skip 2 * PAGE_SIZE
+  .skip 4 * PAGE_SIZE
 .balign 16
   .skip 2 * 1024 * 1024
 kernel_stack:

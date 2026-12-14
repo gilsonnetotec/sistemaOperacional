@@ -19,7 +19,11 @@ fi
 
 set -- -kernel gj-tec-os.bin \
     -machine pc,pcspk-audiodev=gjtec-speaker \
+    -cpu max \
+    -rtc base=utc,clock=host \
     -audiodev "${GJTEC_AUDIO_BACKEND:-sdl},id=gjtec-speaker" \
+    -netdev user,id=gjtec-net \
+    -device rtl8139,netdev=gjtec-net \
     -drive file=gj-tec-os-dados.img,format=raw,if=ide,index=0 \
     -name 'GJ-TEC-OS com disco'
 

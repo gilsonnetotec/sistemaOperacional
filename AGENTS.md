@@ -8,7 +8,7 @@ Preserve a arquitetura, a estrutura e a cadeia de compilação existentes. Faça
 
 - A forma padrão de iniciar o GJ-TEC-OS é executar `./iniciar.sh` a partir da raiz do projeto.
 - Após o kernel iniciar, mostre o menu `1. Usar` ou `2. Instalar`; Enter seleciona Usar por padrão. A instalação ainda não está implementada: informar isso e não modificar o disco quando essa opção for selecionada.
-- O script muda para o diretório onde está localizado, carrega `gj-tec-os.bin` e conecta `gj-tec-os-dados.img` como disco persistente. Ele também define a máquina e o dispositivo de áudio do QEMU. Não substitua esse fluxo por `qemu-system-x86_64 -kernel ...` ou por inicialização direta da ISO: esses comandos ignoram a configuração e o disco usados no fluxo normal.
+- O script muda para o diretório onde está localizado, carrega `gj-tec-os.bin` e conecta `gj-tec-os-dados.img` como disco persistente. Ele configura QEMU NAT com uma NIC RTL8139, CPU `max` (RDRAND) e RTC em UTC, além da máquina e do dispositivo de áudio. Não substitua esse fluxo por `qemu-system-x86_64 -kernel ...` ou por inicialização direta da ISO: esses comandos ignoram a configuração e o disco usados no fluxo normal.
 - O script exige que `gj-tec-os-dados.img` exista. Para anexar um diretório já montado no host, use `./iniciar.sh "/caminho/do/diretorio"`. Para usar uma imagem de disco externa, use `./iniciar.sh --imagem "/caminho/volume.raw"`; o script cria um overlay temporário para não gravar diretamente na imagem original.
 - No sistema convidado, os programas de inicialização `.gje` ficam no diretório virtual `inicializacao/` (equivalente a `/inicializacao`), dentro do disco de dados do GJ-TEC-OS — não em uma pasta homônima do host. No boot, o kernel cria esse diretório se necessário, instala `hardware.gje` e executa os programas `.gje` encontrados nele. Depois, o console inicia em `/`.
 - Preserve `iso/`: ela contém os arquivos de boot usados para gerar e testar a imagem ISO, embora o fluxo padrão de execução seja `./iniciar.sh`.
@@ -25,9 +25,14 @@ Antes de concluir alterações em comandos ou informações do OS, confira a cor
 
 ## Rede e firewall
 
-O kernel ainda não possui driver de interface de rede nem pilha de protocolos. O núcleo em `firewall.hpp` é apenas a política de filtragem; ele não bloqueia tráfego enquanto um driver e a pilha IP não validarem cada pacote e chamarem `Firewall::Policy::evaluate` antes de processá-lo ou transmiti-lo. Mantenha o padrão de bloqueio, descarte entradas malformadas, fragmentadas ou não suportadas e não anuncie proteção de rede ativa antes dessa integração.
-
-As regras são limitadas a 32 entradas e avaliadas em ordem; a primeira regra correspondente decide, e a ausência de correspondência bloqueia. Ao integrar o firewall, valide cabeçalhos e checksums antes de marcar `Packet::headers_valid`, e não permita que regras de configuração não confiáveis alterem a política.
+- A rede implementada destina-se ao QEMU user-mode NAT e usa RTL8139 por polling, lwIP `NO_SYS` com IPv4 e Mbed TLS para HTTPS. Inicialize a interface e solicite DHCP automaticamente durante o boot, antes de executar programas de inicialização e disponibilizar o console. `rede` exibe o estado e tenta DHCP caso ainda não haja endereço; `ping` e `web` também devem inicializar a rede se necessário.
+- O firewall de pacotes em `network/packet_filter.cpp` deve continuar no caminho de entrada e saída, antes de entregar quadros ao lwIP ou ao dispositivo. Valide comprimentos, endereços, checksums e flags antes de aceitar pacotes; a política stateful em `firewall.hpp` não substitui essa validação.
+- A política de saída permite DHCP, DNS UDP, ICMP echo e TCP somente nas portas 80/443. A entrada é bloqueada por padrão e aceita apenas respostas associadas a fluxos iniciados pelo OS e DHCP enquanto houver solicitação ativa. ARP fica limitado à interface e à sub-rede configurada, com a exceção estrita das sondagens ACD de DHCP (origem `0.0.0.0`) e dos quadros correspondentes necessários para detectar conflito de endereço. Não adicione encaminhamento ou serviços de entrada sem solicitação explícita.
+- Os temporizadores lwIP precisam de `sys_now()` monotônico com resolução de milissegundos; mantenha-o separado do relógio de parede UTC usado por `time()` e pelos certificados. A resolução de um segundo do RTC, sozinha, é insuficiente para timers ACD/DHCP.
+- Fragmentos IPv4, opções IPv4, protocolos não suportados e quadros malformados são descartados. Não altere para uma permissão ampla nem aceite configurações de firewall não confiáveis.
+- TLS exige certificado confiável, nome do servidor correspondente, RTC válido e RDRAND; a validação de certificados deve falhar fechada. Não enfraqueça a verificação de hostname/certificados nem substitua a entropia criptográfica por RDTSC.
+- A pilha usa o heap do kernel; monitore o limite inicial de memória definido por `linker.ld` e `loader.s`. Se ele mudar, mantenha coerentes o mapa de páginas de identidade e o limite do linker. Use `make test` para os testes do firewall, parser de pacotes e compatibilidade freestanding.
+- Só declare conectividade externa ou proteção efetivamente observada depois de testar no QEMU. Inspeção do código e testes host não comprovam DHCP, DNS, Internet ou HTTPS em execução.
 
 ## Rotina de compilação e validação
 
@@ -46,7 +51,7 @@ Após cada solicitação de implementação, correção ou manutenção, execute
    make gj-tec-os.bin
    ```
 
-   Confirme que `gj-tec-os.bin` foi atualizado. Se o kernel da árvore ISO estiver desatualizado, copie o binário para `iso/boot/gj-tec-os.bin`, conforme o caminho usado pela configuração do GRUB.
+   O alvo compila o driver, o firewall, lwIP e Mbed TLS nas configurações freestanding do projeto. Confirme que `gj-tec-os.bin` foi atualizado. Copie a imagem nova para `iso/boot/gj-tec-os.bin`, conforme o caminho usado pela configuração do GRUB.
 
 3. Gere a ISO:
 

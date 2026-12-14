@@ -163,7 +163,7 @@ int GJTecOS::read_key(bool editor){
       return ' ';
     }
     if (scan >= 0x02 && scan - 0x02 < static_cast<int>(sizeof(keys) - 1)) {
-      const char key = (editor && (modifiers & 3) ? shifted : keys)[scan - 0x02];
+      const char key = (modifiers & 3 ? shifted : keys)[scan - 0x02];
       if (key != '\0') {
         return key;
       }

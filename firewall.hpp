@@ -33,6 +33,10 @@ struct Packet {
   bool headers_valid = false;
   bool has_ports = false;
   bool fragmented = false;
+  uint8_t tcp_flags = 0;
+  uint8_t icmp_type = 0;
+  uint16_t icmp_identifier = 0;
+  uint16_t icmp_sequence = 0;
 };
 
 struct Rule {
@@ -227,6 +231,10 @@ public:
     return rule_count_;
   }
 
+  static bool is_valid(const Packet& packet) {
+    return valid_packet(packet);
+  }
+
   Verdict evaluate(const Packet& packet) const {
     if (!valid_packet(packet)) {
       return Verdict::drop;
@@ -235,6 +243,163 @@ public:
       if (matches(rules_[i], packet)) {
         return rules_[i].action == Action::allow ? Verdict::accept : Verdict::drop;
       }
+    }
+    return Verdict::drop;
+  }
+};
+
+class StatefulPolicy {
+public:
+  static constexpr unsigned int flow_capacity = 16;
+
+private:
+  struct Flow {
+    Packet packet{};
+    uint32_t expires_at = 0;
+    bool active = false;
+  };
+
+  const Policy& policy_;
+  Flow flows_[flow_capacity]{};
+  uint32_t dhcp_expires_at_ = 0;
+  bool dhcp_request_active_ = false;
+
+  static bool expired(uint32_t now, uint32_t deadline) {
+    return static_cast<int32_t>(now - deadline) >= 0;
+  }
+
+  static bool same_address(const Address& left, const Address& right) {
+    if (left.family != right.family) {
+      return false;
+    }
+    for (unsigned int i = 0; i < sizeof(left.bytes); ++i) {
+      if (left.bytes[i] != right.bytes[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool same_outbound_flow(const Packet& flow, const Packet& packet) {
+    if (flow.protocol != packet.protocol ||
+        !same_address(flow.source, packet.source) ||
+        !same_address(flow.destination, packet.destination)) {
+      return false;
+    }
+    if (flow.has_ports) {
+      return packet.has_ports && flow.source_port == packet.source_port &&
+             flow.destination_port == packet.destination_port;
+    }
+    return flow.icmp_identifier == packet.icmp_identifier &&
+           flow.icmp_sequence == packet.icmp_sequence;
+  }
+
+  static bool is_reverse_flow(const Packet& flow, const Packet& packet) {
+    if (flow.protocol != packet.protocol ||
+        !same_address(flow.source, packet.destination) ||
+        !same_address(flow.destination, packet.source)) {
+      return false;
+    }
+    if (flow.has_ports) {
+      if (!packet.has_ports || flow.source_port != packet.destination_port ||
+          flow.destination_port != packet.source_port) {
+        return false;
+      }
+      if (packet.protocol == Protocol::tcp &&
+          (packet.tcp_flags & 0x02u) != 0 &&
+          (packet.tcp_flags & 0x10u) == 0) {
+        return false;
+      }
+      return true;
+    }
+    return packet.protocol == Protocol::icmp && flow.icmp_type == 8 &&
+           packet.icmp_type == 0 &&
+           flow.icmp_identifier == packet.icmp_identifier &&
+           flow.icmp_sequence == packet.icmp_sequence;
+  }
+
+  bool remember(const Packet& packet, uint32_t now, uint32_t lifetime) {
+    Flow* available = nullptr;
+    for (Flow& flow : flows_) {
+      if (flow.active && !expired(now, flow.expires_at)) {
+        if (same_outbound_flow(flow.packet, packet)) {
+          flow.expires_at = now + lifetime;
+          return true;
+        }
+      } else if (!available) {
+        available = &flow;
+      }
+    }
+    if (!available) {
+      return false;
+    }
+    available->packet = packet;
+    available->expires_at = now + lifetime;
+    available->active = true;
+    return true;
+  }
+
+public:
+  explicit StatefulPolicy(const Policy& policy) : policy_(policy) {}
+
+  Verdict evaluate(const Packet& packet, uint32_t now) {
+    if (!Policy::is_valid(packet) ||
+        (packet.direction == Direction::egress &&
+         policy_.evaluate(packet) == Verdict::drop)) {
+      return Verdict::drop;
+    }
+
+    if (packet.direction == Direction::egress) {
+      if (packet.protocol == Protocol::udp) {
+        if (packet.source_port == 68 && packet.destination_port == 67) {
+          dhcp_request_active_ = true;
+          dhcp_expires_at_ = now + 30000;
+        }
+        return remember(packet, now, 30000) ? Verdict::accept : Verdict::drop;
+      }
+      if (packet.protocol == Protocol::tcp) {
+        constexpr uint8_t syn = 0x02;
+        constexpr uint8_t ack = 0x10;
+        const bool opening = (packet.tcp_flags & syn) != 0 &&
+                             (packet.tcp_flags & ack) == 0;
+        bool known = false;
+        for (Flow& flow : flows_) {
+          if (flow.active && !expired(now, flow.expires_at) &&
+              same_outbound_flow(flow.packet, packet)) {
+            flow.expires_at = now + 300000;
+            known = true;
+          }
+        }
+        if (known) {
+          return Verdict::accept;
+        }
+        return opening && remember(packet, now, 300000)
+            ? Verdict::accept
+            : Verdict::drop;
+      }
+      if (packet.protocol == Protocol::icmp && packet.icmp_type == 8) {
+        return remember(packet, now, 5000) ? Verdict::accept : Verdict::drop;
+      }
+      return Verdict::drop;
+    }
+
+    if (packet.protocol == Protocol::udp && packet.source_port == 67 &&
+        packet.destination_port == 68 && dhcp_request_active_ &&
+        !expired(now, dhcp_expires_at_)) {
+      return Verdict::accept;
+    }
+
+    for (Flow& flow : flows_) {
+      if (flow.active && expired(now, flow.expires_at)) {
+        flow.active = false;
+      }
+      if (!flow.active || !is_reverse_flow(flow.packet, packet)) {
+        continue;
+      }
+      flow.expires_at = now +
+          (packet.protocol == Protocol::icmp ? 5000 :
+           packet.protocol == Protocol::tcp ? 300000 : 30000);
+      return Verdict::accept;
     }
     return Verdict::drop;
   }
