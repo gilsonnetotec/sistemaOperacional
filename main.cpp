@@ -8,6 +8,8 @@
 
 namespace {
 
+constexpr char os_version[] = "1.0";
+
 bool equals(const char* text, const char* command) {
   while (*text == *command && *text != '\0') {
     ++text;
@@ -162,7 +164,9 @@ void run_startup_programs(GJTecOS& terminal, FileSystem& fs) {
 void show_boot_menu(GJTecOS& terminal) {
   for (;;) {
     terminal.clear_screen();
-    terminal.printf("GJ-TEC-OS\n\n");
+    terminal.printf("GJ-TEC-OS ");
+    terminal.printf(os_version);
+    terminal.printf("\n\n");
     terminal.printf("1. Usar o sistema\n");
     terminal.printf("2. Instalar (indisponivel nesta versao)\n");
     terminal.printf("Enter: usar | Digite 1 ou 2\n");
@@ -188,7 +192,9 @@ void show_boot_menu(GJTecOS& terminal) {
 
 void show_system_info(GJTecOS& terminal) {
   terminal.printf("Sistema operacional: GJ-TEC-OS\n");
-  terminal.printf("Versao: nao definida no projeto\n");
+  terminal.printf("Versao: ");
+  terminal.printf(os_version);
+  terminal.printf("\n");
   terminal.printf("Arquitetura: x86-64\n");
   terminal.printf("Descricao: sistema operacional experimental com console interativo.\n");
   terminal.printf("Recursos: arquivos, pastas, C, C++, Assembly, executaveis GJE e demos graficas.\n");
@@ -204,7 +210,9 @@ void show_help(GJTecOS& terminal) {
   for (;;) {
     terminal.clear_screen();
     if (page == 0) {
-      terminal.printf("GJ-TEC-OS | versao nao definida | x86-64\n");
+      terminal.printf("GJ-TEC-OS | versao ");
+      terminal.printf(os_version);
+      terminal.printf(" | x86-64\n");
       terminal.printf("Sistema experimental: console, arquivos, C/C++, Assembly e programas GJE.\n");
     } else {
       terminal.printf("GJ-TEC-OS | x86-64\n");

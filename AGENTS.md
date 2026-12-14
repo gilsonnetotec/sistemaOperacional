@@ -15,7 +15,7 @@ Preserve a arquitetura, a estrutura e a cadeia de compilação existentes. Faça
 
 ## Ajuda interna obrigatória
 
-O comando `ajuda` deve apresentar informações reais do OS e todos os comandos públicos implementados, incluindo sintaxe, argumentos e descrição. O comando `sistema` deve exibir as informações oficiais do OS: nome, versão quando definida, arquitetura e funcionalidades existentes. Não invente versões nem anuncie funcionalidades futuras.
+O comando `ajuda` deve apresentar informações reais do OS e todos os comandos públicos implementados, incluindo sintaxe, argumentos e descrição. O comando `sistema` deve exibir as informações oficiais do OS: nome, versão quando definida, arquitetura e funcionalidades existentes. Mantenha a versão única definida no código sincronizada com `ajuda`, `sistema` e `README.md`. Não invente versões nem anuncie funcionalidades futuras.
 
 Mantenha o catálogo centralizado de comandos como fonte única para reconhecimento e geração da ajuda sempre que a arquitetura atual permitir. Ao criar, modificar, renomear ou remover um comando, atualize esse catálogo e a ajuda na mesma tarefa. Mantenha `sistema` e `ajuda` sincronizados quando informações ou funcionalidades do OS mudarem.
 
