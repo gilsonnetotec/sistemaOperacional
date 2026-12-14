@@ -7,6 +7,7 @@ Preserve a arquitetura, a estrutura e a cadeia de compilação existentes. Faça
 ## Inicialização do sistema
 
 - A forma padrão de iniciar o GJ-TEC-OS é executar `./iniciar.sh` a partir da raiz do projeto.
+- Após o kernel iniciar, mostre o menu `1. Usar` ou `2. Instalar`; Enter seleciona Usar por padrão. A instalação ainda não está implementada: informar isso e não modificar o disco quando essa opção for selecionada.
 - O script muda para o diretório onde está localizado, carrega `gj-tec-os.bin` e conecta `gj-tec-os-dados.img` como disco persistente. Ele também define a máquina e o dispositivo de áudio do QEMU. Não substitua esse fluxo por `qemu-system-x86_64 -kernel ...` ou por inicialização direta da ISO: esses comandos ignoram a configuração e o disco usados no fluxo normal.
 - O script exige que `gj-tec-os-dados.img` exista. Para anexar um diretório já montado no host, use `./iniciar.sh "/caminho/do/diretorio"`. Para usar uma imagem de disco externa, use `./iniciar.sh --imagem "/caminho/volume.raw"`; o script cria um overlay temporário para não gravar diretamente na imagem original.
 - No sistema convidado, os programas de inicialização `.gje` ficam no diretório virtual `inicializacao/` (equivalente a `/inicializacao`), dentro do disco de dados do GJ-TEC-OS — não em uma pasta homônima do host. No boot, o kernel cria esse diretório se necessário, instala `hardware.gje` e executa os programas `.gje` encontrados nele. Depois, o console inicia em `/`.

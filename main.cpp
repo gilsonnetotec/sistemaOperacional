@@ -159,6 +159,33 @@ void run_startup_programs(GJTecOS& terminal, FileSystem& fs) {
   fs.change_directory("/");
 }
 
+void show_boot_menu(GJTecOS& terminal) {
+  for (;;) {
+    terminal.clear_screen();
+    terminal.printf("GJ-TEC-OS\n\n");
+    terminal.printf("1. Usar o sistema\n");
+    terminal.printf("2. Instalar (indisponivel nesta versao)\n");
+    terminal.printf("Enter: usar | Digite 1 ou 2\n");
+
+    const int key = terminal.read_key(false);
+    if (key == '\n' || key == '1') {
+      terminal.clear_screen();
+      return;
+    }
+    if (key == '2') {
+      terminal.printf("\nO instalador ainda nao esta disponivel.\n");
+      terminal.printf("Nenhum dado foi alterado.\n");
+      terminal.printf("Enter ou Esc volta ao menu.\n");
+      for (;;) {
+        const int response = terminal.read_key(false);
+        if (response == '\n' || response == GJTecOS::Escape) {
+          break;
+        }
+      }
+    }
+  }
+}
+
 void show_system_info(GJTecOS& terminal) {
   terminal.printf("Sistema operacional: GJ-TEC-OS\n");
   terminal.printf("Versao: nao definida no projeto\n");
@@ -395,6 +422,7 @@ extern "C" void kmain(void* multiboot_info, unsigned int multiboot_magic) {
   install_cpu_fault_handlers();
   runtime_init();
   GJTecOS terminal;
+  show_boot_menu(terminal);
   FileSystem fs;
   ConsoleInput console(terminal, fs);
   char line[ConsoleInput::line_capacity];
