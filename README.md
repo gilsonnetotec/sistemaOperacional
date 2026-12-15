@@ -45,7 +45,7 @@ O script inicia o kernel no QEMU e conecta `gj-tec-os-dados.img`, que guarda os 
 
 Para a imagem externa, o script usa um overlay temporário, preservando o arquivo original. Faça cópia de segurança de `gj-tec-os-dados.img` antes de alterá-la ou substituí-la.
 
-O launcher configura NAT de usuário, RTL8139, CPU `max` para RDRAND e RTC em UTC. O DHCP é solicitado automaticamente no boot. No console, use `rede` para consultar o endereço/firewall, `ping example.com` para ICMP ou `web https://example.com/` para uma requisição HTTPS com validação do certificado e do hostname. O firewall não permite conexões de entrada não solicitadas e limita as conexões de saída.
+O launcher configura NAT de usuário, RTL8139, CPU `max` para RDRAND e RTC em UTC. O DHCP é solicitado automaticamente no boot. No console, `rede` e `ifconfig` (alias somente para consulta) mostram o estado da interface; `route` lista as rotas IPv4; `nslookup example.com` consulta DNS; e `netstat` mostra conexões TCP e descartes do firewall. Também estão disponíveis `ping example.com` para ICMP e `web https://example.com/` para uma requisição HTTPS com validação do certificado e do hostname. O firewall não permite conexões de entrada não solicitadas e limita as conexões de saída.
 
 ## Inicialização de programas
 
@@ -57,6 +57,10 @@ No console, use `ajuda` para consultar sintaxe, descrições e atalhos. Por exem
 ajuda
 sistema
 rede
+ifconfig
+route
+nslookup example.com
+netstat
 ping example.com
 web https://example.com/
 ls

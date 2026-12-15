@@ -41,7 +41,7 @@ char* next_argument(char* word) {
   return word;
 }
 
-enum class Action { help, system_info, network_info, ping, web, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime, graphics_example, copy_entry, move_entry };
+enum class Action { help, system_info, network_info, route_info, dns_lookup, netstat, ping, web, clear, reboot, shutdown, list, pwd, cd, mkdir, read, write, touch, rm, edit, assembly, assembly_library, assembly_example, c, c_library, c_example, compile_c, compile_asm, run_executable, history, external_list, external_read, cpp, compile_cpp, cpp_library, cpp_example, runtime, graphics_example, copy_entry, move_entry };
 
 struct Command {
   const char* name;
@@ -58,6 +58,10 @@ constexpr Command commands[] = {
   {"ajuda", Action::help, "ajuda", "Lista comandos e atalhos", 0},
   {"sistema", Action::system_info, "sistema", "Exibe informacoes do sistema operacional", 0},
   {"rede", Action::network_info, "rede", "Exibe interface, endereco e firewall; tenta DHCP se necessario", 0},
+  {"ifconfig", Action::network_info, "ifconfig", "Alias de rede: mostra interface, enderecos e firewall", 0},
+  {"route", Action::route_info, "route", "Exibe as rotas IPv4 conectada e padrao", 0},
+  {"nslookup", Action::dns_lookup, "nslookup <host>", "Consulta DNS e mostra o endereco IPv4", 1},
+  {"netstat", Action::netstat, "netstat", "Lista conexoes TCP e descartes do firewall", 0},
   {"ping", Action::ping, "ping <host>", "Resolve o host e envia ICMP echo", 1},
   {"web", Action::web, "web <url>", "Busca HTTP/HTTPS seguro em portas 80/443", 1, false, {}, true},
   {"limpar", Action::clear, "limpar", "Limpa a tela", 0},
@@ -203,6 +207,7 @@ void show_system_info(GJTecOS& terminal) {
   terminal.printf("Descricao: sistema operacional experimental com console interativo.\n");
   terminal.printf("Recursos: arquivos, C/C++, Assembly, executaveis GJE e demos graficas.\n");
   terminal.printf("Rede QEMU NAT: DHCP automatico; DNS, ICMP, HTTP/HTTPS com firewall.\n");
+  terminal.printf("Diagnostico de rede: ifconfig, route, nslookup e netstat.\n");
 }
 
 void show_help(GJTecOS& terminal) {
@@ -281,6 +286,18 @@ void run_command(GJTecOS& terminal, FileSystem& fs, const ConsoleInput& console,
     case Action::network_info:
       Network::initialize(terminal);
       Network::print_info(terminal);
+      break;
+    case Action::route_info:
+      Network::initialize(terminal);
+      Network::print_routes(terminal);
+      break;
+    case Action::dns_lookup:
+      Network::initialize(terminal);
+      Network::lookup_host(terminal, name);
+      break;
+    case Action::netstat:
+      Network::initialize(terminal);
+      Network::print_netstat(terminal);
       break;
     case Action::ping:
       Network::initialize(terminal);

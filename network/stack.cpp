@@ -13,6 +13,7 @@ extern "C" {
 #include "lwip/ip4_addr.h"
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
+#include "lwip/priv/tcp_priv.h"
 #include "lwip/prot/ip4.h"
 #include "lwip/raw.h"
 #include "lwip/sys.h"
@@ -74,6 +75,41 @@ void print_ipv4(GJTecOS& terminal, const ip4_addr_t* address) {
   print_unsigned(terminal, ip4_addr3(address));
   terminal.put_char('.');
   print_unsigned(terminal, ip4_addr4(address));
+}
+
+void print_mac(GJTecOS& terminal, const uint8_t* address) {
+  static constexpr char hex[] = "0123456789abcdef";
+  for (unsigned int i = 0; i < 6; ++i) {
+    if (i != 0) {
+      terminal.put_char(':');
+    }
+    terminal.put_char(hex[address[i] >> 4]);
+    terminal.put_char(hex[address[i] & 0x0f]);
+  }
+}
+
+void print_tcp_endpoint(GJTecOS& terminal, const ip_addr_t* address,
+                        uint16_t port) {
+  print_ipv4(terminal, ip_2_ip4(address));
+  terminal.put_char(':');
+  print_unsigned(terminal, port);
+}
+
+const char* tcp_state_name(enum tcp_state state) {
+  switch (state) {
+    case CLOSED: return "CLOSED";
+    case LISTEN: return "LISTEN";
+    case SYN_SENT: return "SYN_SENT";
+    case SYN_RCVD: return "SYN_RCVD";
+    case ESTABLISHED: return "ESTABLISHED";
+    case FIN_WAIT_1: return "FIN_WAIT_1";
+    case FIN_WAIT_2: return "FIN_WAIT_2";
+    case CLOSE_WAIT: return "CLOSE_WAIT";
+    case CLOSING: return "CLOSING";
+    case LAST_ACK: return "LAST_ACK";
+    case TIME_WAIT: return "TIME_WAIT";
+  }
+  return "UNKNOWN";
 }
 
 void sync_firewall_interface() {
@@ -488,6 +524,13 @@ void print_info(GJTecOS& terminal) {
   terminal.printf("Interface: ");
   terminal.printf(adapter_ready ? "RTL8139 (QEMU user-mode NAT)\n"
                                 : "indisponivel\n");
+  if (adapter_ready) {
+    terminal.printf("MAC: ");
+    print_mac(terminal, hardware_address);
+    terminal.printf("\nMTU: ");
+    print_unsigned(terminal, interface.mtu);
+    terminal.put_char('\n');
+  }
   terminal.printf(stack_ready
                       ? "Firewall: integrado ao caminho dos pacotes, bloqueio "
                         "por padrao e entrada stateful.\n"
@@ -506,6 +549,8 @@ void print_info(GJTecOS& terminal) {
   }
   terminal.printf("IPv4: ");
   print_ipv4(terminal, &interface.ip_addr);
+  terminal.printf("\nMascara: ");
+  print_ipv4(terminal, &interface.netmask);
   terminal.printf("\nGateway: ");
   print_ipv4(terminal, &interface.gw);
   terminal.printf("\nDNS: ");
@@ -515,6 +560,96 @@ void print_info(GJTecOS& terminal) {
   } else {
     terminal.printf("indisponivel");
   }
+  terminal.put_char('\n');
+}
+
+void print_routes(GJTecOS& terminal) {
+  if (!dhcp_has_address()) {
+    terminal.printf("Rotas indisponiveis: rede sem endereco DHCP.\n");
+    return;
+  }
+
+  ip4_addr_t network{};
+  ip4_addr_get_network(&network, &interface.ip_addr, &interface.netmask);
+  terminal.printf("Rotas IPv4:\n");
+  terminal.printf("Rede conectada: ");
+  print_ipv4(terminal, &network);
+  terminal.put_char('/');
+  print_ipv4(terminal, &interface.netmask);
+  terminal.printf(" via RTL8139\n");
+  if (ip4_addr_isany_val(interface.gw)) {
+    terminal.printf("Rota padrao: indisponivel\n");
+    return;
+  }
+  terminal.printf("Rota padrao: 0.0.0.0/0 via ");
+  print_ipv4(terminal, &interface.gw);
+  terminal.printf(" (RTL8139)\n");
+}
+
+void lookup_host(GJTecOS& terminal, const char* host) {
+  if (!dhcp_has_address()) {
+    terminal.printf("DNS indisponivel: rede sem endereco DHCP.\n");
+    return;
+  }
+
+  ip_addr_t address{};
+  if (!resolve_host(host, address)) {
+    terminal.printf("DNS: nao foi possivel resolver ");
+    terminal.printf(host);
+    terminal.put_char('\n');
+    return;
+  }
+  terminal.printf("Nome: ");
+  terminal.printf(host);
+  terminal.printf("\nIPv4: ");
+  print_ipv4(terminal, ip_2_ip4(&address));
+  terminal.put_char('\n');
+}
+
+void print_netstat(GJTecOS& terminal) {
+  unsigned int active = 0;
+  unsigned int waiting = 0;
+  unsigned int listening = 0;
+
+  terminal.printf("Conexoes TCP (local -> remoto, estado):\n");
+  for (const tcp_pcb* pcb = tcp_active_pcbs; pcb; pcb = pcb->next) {
+    print_tcp_endpoint(terminal, &pcb->local_ip, pcb->local_port);
+    terminal.printf(" -> ");
+    print_tcp_endpoint(terminal, &pcb->remote_ip, pcb->remote_port);
+    terminal.put_char(' ');
+    terminal.printf(tcp_state_name(pcb->state));
+    terminal.put_char('\n');
+    ++active;
+  }
+  for (const tcp_pcb* pcb = tcp_tw_pcbs; pcb; pcb = pcb->next) {
+    print_tcp_endpoint(terminal, &pcb->local_ip, pcb->local_port);
+    terminal.printf(" -> ");
+    print_tcp_endpoint(terminal, &pcb->remote_ip, pcb->remote_port);
+    terminal.put_char(' ');
+    terminal.printf(tcp_state_name(pcb->state));
+    terminal.put_char('\n');
+    ++waiting;
+  }
+  for (const tcp_pcb_listen* pcb = tcp_listen_pcbs.listen_pcbs;
+       pcb; pcb = pcb->next) {
+    print_tcp_endpoint(terminal, &pcb->local_ip, pcb->local_port);
+    terminal.printf(" -> * LISTEN\n");
+    ++listening;
+  }
+  if (active == 0 && waiting == 0 && listening == 0) {
+    terminal.printf("Nenhuma conexao TCP ativa.\n");
+  }
+  terminal.printf("Ativas: ");
+  print_unsigned(terminal, active);
+  terminal.printf(", TIME_WAIT: ");
+  print_unsigned(terminal, waiting);
+  terminal.printf(", ouvintes: ");
+  print_unsigned(terminal, listening);
+  terminal.put_char('\n');
+  terminal.printf("Pacotes descartados: entrada ");
+  print_unsigned(terminal, dropped_ingress);
+  terminal.printf(", saida ");
+  print_unsigned(terminal, dropped_egress);
   terminal.put_char('\n');
 }
 
